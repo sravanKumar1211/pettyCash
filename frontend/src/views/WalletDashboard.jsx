@@ -6,17 +6,6 @@ import DocumentViewerModal from '../components/DocumentViewerModal.jsx';
 import { formatINR } from '../utils/currencyFormatter.js';
 import { normalizeAttachments } from '../utils/attachmentNormalizer.js';
 import {
-  Chart as ChartJS,
-  ArcElement,
-  Tooltip,
-  Legend,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  Title,
-} from 'chart.js';
-import { Doughnut, Bar } from 'react-chartjs-2';
-import {
   FiAlertTriangle,
   FiPlus,
   FiSearch,
@@ -33,8 +22,6 @@ import {
   FiX,
   FiPaperclip,
 } from 'react-icons/fi';
-
-ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, Title);
 
 const CATEGORIES = [
   'Office Supplies',
@@ -202,30 +189,6 @@ const WalletDashboard = () => {
     }
   };
 
-  const doughnutData = {
-    labels: stats?.categoryChart?.map((c) => c.category) || ['No Data'],
-    datasets: [
-      {
-        data: stats?.categoryChart?.map((c) => c.amount) || [1],
-        backgroundColor: ['#3338A0', '#FCC61D', '#4E53BD', '#FDD758', '#94A3B8', '#10B981', '#F43F5E'],
-        borderWidth: 2,
-        borderColor: '#ffffff',
-      },
-    ],
-  };
-
-  const barData = {
-    labels: stats?.monthlyChart?.map((m) => m.month) || [],
-    datasets: [
-      {
-        label: 'Spent Amount (₹)',
-        data: stats?.monthlyChart?.map((m) => m.amount) || [],
-        backgroundColor: '#3338A0',
-        borderRadius: 8,
-      },
-    ],
-  };
-
   return (
     <div className="space-y-8">
       {/* HEADER */}
@@ -262,77 +225,7 @@ const WalletDashboard = () => {
         </div>
       )}
 
-      {/* STATS CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Available Wallet Balance</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.walletBalance || 0)}</h3>
-            <span className="text-[11px] font-semibold text-emerald-600 inline-flex items-center gap-1 mt-1">
-              <FiArrowUpRight /> Ready for expenses
-            </span>
-          </div>
-          <div className="h-12 w-12 bg-primary-10 text-primary rounded-2xl flex items-center justify-center text-2xl font-bold">
-            <FiCreditCard />
-          </div>
-        </div>
 
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Lifetime Credited</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.totalCredited || 0)}</h3>
-            <span className="text-[11px] font-semibold text-slate-400 inline-flex items-center gap-1 mt-1">
-              From approved cash cheques
-            </span>
-          </div>
-          <div className="h-12 w-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center text-2xl font-bold">
-            <FiTrendingUp />
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Expense Settled</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.totalSpent || 0)}</h3>
-            <span className="text-[11px] font-semibold text-amber-600 inline-flex items-center gap-1 mt-1">
-              <FiArrowDownRight /> Total receipts uploaded
-            </span>
-          </div>
-          <div className="h-12 w-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center text-2xl font-bold">
-            <FiFolder />
-          </div>
-        </div>
-      </div>
-
-      {/* CHARTS ROW */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-col items-center">
-          <h3 className="text-base font-bold text-slate-800 mb-4 self-start">Expense Distribution by Category</h3>
-          <div className="h-64 w-full flex items-center justify-center">
-            <Doughnut
-              data={doughnutData}
-              options={{
-                plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11, family: 'Inter' } } } },
-                maintainAspectRatio: false,
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-col items-center">
-          <h3 className="text-base font-bold text-slate-800 mb-4 self-start">Spend Breakdown Chart</h3>
-          <div className="h-64 w-full flex items-center justify-center">
-            <Bar
-              data={barData}
-              options={{
-                plugins: { legend: { display: false } },
-                scales: { y: { beginAtZero: true } },
-                maintainAspectRatio: false,
-              }}
-            />
-          </div>
-        </div>
-      </div>
 
       {/* EXPENSE HISTORY SEARCH, FILTER & TABLE */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-6">

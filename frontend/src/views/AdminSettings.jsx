@@ -256,7 +256,6 @@ const AdminSettings = () => {
                 <tr className="border-b border-slate-100 dark:border-slate-700 font-bold text-slate-400 uppercase tracking-wider">
                   <th className="pb-3">Name & Email</th>
                   <th className="pb-3">Role</th>
-                  <th className="pb-3">Wallet Balance</th>
                   <th className="pb-3">Verified</th>
                   <th className="pb-3 text-right">Actions</th>
                 </tr>
@@ -279,7 +278,6 @@ const AdminSettings = () => {
                         <option value="Finance Head">Finance Head</option>
                       </select>
                     </td>
-                    <td className="py-3 font-bold text-emerald-600">${parseFloat(u.wallet?.balance || 0).toFixed(2)}</td>
                     <td className="py-3">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.isVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
                         {u.isVerified ? 'Active' : 'Unverified'}

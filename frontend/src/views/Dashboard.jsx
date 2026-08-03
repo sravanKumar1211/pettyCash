@@ -17,7 +17,6 @@ import {
   BarElement,
   Title,
 } from 'chart.js';
-import { Doughnut } from 'react-chartjs-2';
 import {
   FiPlus,
   FiClock,
@@ -338,25 +337,13 @@ const Dashboard = () => {
     );
   }
 
-  const doughnutData = {
-    labels: stats?.categoryChart?.map((c) => c.category) || ['No Data'],
-    datasets: [
-      {
-        data: stats?.categoryChart?.map((c) => c.amount) || [1],
-        backgroundColor: ['#3338A0', '#FCC61D', '#4E53BD', '#FDD758', '#94A3B8'],
-        borderWidth: 2,
-        borderColor: '#ffffff',
-      },
-    ],
-  };
-
   return (
     <div className="space-y-8">
       {/* Top Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-800 dark:text-white">Hello, {user.name}</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Lifecycle: Staff → Principal → Finance → Cheque → Wallet → Expense</p>
+          {/* <p className="text-sm text-slate-500 dark:text-slate-400">Lifecycle: Staff → Principal → Finance → Cheque → Wallet → Expense</p> */}
         </div>
         <div className="flex flex-wrap gap-3">
           {user.role === 'Staff' && (
@@ -368,13 +355,13 @@ const Dashboard = () => {
               <span>Request Cash</span>
             </button>
           )}
-          <button
+          {/* <button
             onClick={() => setShowLedgerModal(true)}
             className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 font-bold rounded-xl transition text-sm hover:scale-[1.02] active:scale-95"
           >
             <FiList className="text-lg" />
             <span>Wallet Ledger ({formatINR(wallet?.balance || 0)})</span>
-          </button>
+          </button> */}
         </div>
       </div>
 
@@ -477,8 +464,8 @@ const Dashboard = () => {
       )}
 
       {/* REQUESTS WORKFLOW TABLE & CHART */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 overflow-hidden">
+      <div className="w-full">
+        <div className="w-full bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 overflow-hidden">
           <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-4">Petty Cash Requests Workflow</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -512,9 +499,8 @@ const Dashboard = () => {
                           <div className="flex items-center gap-2 text-xs text-slate-400">
                             <span>By {r.requester?.name || 'Staff'}</span>
                             {r.priority && (
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                r.priority === 'High' ? 'bg-red-100 text-red-700' : r.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
-                              }`}>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.priority === 'High' ? 'bg-red-100 text-red-700' : r.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+                                }`}>
                                 {r.priority} Priority
                               </span>
                             )}
@@ -526,25 +512,24 @@ const Dashboard = () => {
                         </td>
                         <td className="py-3.5">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                              r.status === 'SUBMITTED'
-                                ? 'bg-amber-50 text-amber-700 border border-amber-100'
-                                : r.status.includes('APPROVED_PRINCIPAL')
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${r.status === 'SUBMITTED'
+                              ? 'bg-amber-50 text-amber-700 border border-amber-100'
+                              : r.status.includes('APPROVED_PRINCIPAL')
                                 ? 'bg-blue-50 text-blue-700 border border-blue-100'
                                 : r.status.includes('APPROVED_FINANCE')
-                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-100'
-                                : r.status === 'CHEQUE_ISSUED'
-                                ? 'bg-purple-50 text-purple-700 border border-purple-100'
-                                : r.status === 'WALLET_CREDITED'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                : r.status === 'EXPENSE_SETTLED'
-                                ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                                : r.status === 'CLARIFICATION_REQUESTED'
-                                ? 'bg-orange-50 text-orange-700 border border-orange-100 animate-pulse'
-                                : r.status === 'EXPIRED_RETURNED'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-100'
-                                : 'bg-red-50 text-red-700 border border-red-100'
-                            }`}
+                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+                                  : r.status === 'CHEQUE_ISSUED'
+                                    ? 'bg-purple-50 text-purple-700 border border-purple-100'
+                                    : r.status === 'WALLET_CREDITED'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                                      : r.status === 'EXPENSE_SETTLED'
+                                        ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                        : r.status === 'CLARIFICATION_REQUESTED'
+                                          ? 'bg-orange-50 text-orange-700 border border-orange-100 animate-pulse'
+                                          : r.status === 'EXPIRED_RETURNED'
+                                            ? 'bg-rose-50 text-rose-700 border border-rose-100'
+                                            : 'bg-red-50 text-red-700 border border-red-100'
+                              }`}
                           >
                             {r.status === 'CLARIFICATION_REQUESTED' && <FiHelpCircle />}
                             {r.status === 'EXPIRED_RETURNED' ? 'Returned to Principal (Expired)' : r.status === 'SUBMITTED' ? 'Pending Principal Approval' : r.status}
@@ -651,31 +636,6 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Side Chart panel */}
-        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 flex flex-col items-center justify-center">
-          <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-6 self-start">Expense Distribution</h3>
-          {stats?.categoryChart && stats.categoryChart.length > 0 ? (
-            <div className="h-64 w-64 flex items-center justify-center">
-              <Doughnut
-                data={doughnutData}
-                options={{
-                  plugins: {
-                    legend: {
-                      position: 'bottom',
-                      labels: { boxWidth: 12, font: { size: 11, family: 'Inter' } },
-                    },
-                  },
-                  maintainAspectRatio: false,
-                }}
-              />
-            </div>
-          ) : (
-            <div className="text-slate-400 text-sm py-12 flex flex-col items-center gap-2">
-              <span>📊</span>
-              <span>No expense data to analyze yet.</span>
-            </div>
-          )}
-        </div>
       </div>
 
       {/* PRINCIPAL EDIT MODAL */}

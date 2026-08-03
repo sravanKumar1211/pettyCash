@@ -27,7 +27,6 @@ import healthRoutes from './routes/healthRoutes.js';
 
 // Import Middlewares
 import errorHandler from './middlewares/errorHandler.js';
-import { apiLimiter } from './middlewares/rateLimiter.js';
 import ApiResponse from './utils/apiResponse.js';
 
 // Boot background consumers & 4-working-day expiry cron
@@ -65,8 +64,7 @@ app.use(express.urlencoded({ extended: true }));
 // Serve static uploads directory for document/receipt fallback files
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
-// Apply rate limiting to all requests
-app.use('/api', apiLimiter);
+
 
 // Swagger Documentation Route
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

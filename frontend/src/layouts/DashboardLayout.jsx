@@ -54,8 +54,8 @@ const DashboardLayout = () => {
     { name: 'Reports & Analytics', path: '/reports', icon: <FiBarChart2 className="text-xl" /> },
     ...(user.role === 'Principal'
       ? [
-          { name: 'Admin & Settings', path: '/admin', icon: <FiSettings className="text-xl" /> },
-        ]
+        { name: 'Admin & Settings', path: '/admin', icon: <FiSettings className="text-xl" /> },
+      ]
       : []),
     { name: 'Profile & Settings', path: '/profile', icon: <FiUser className="text-xl" /> },
   ];
@@ -81,11 +81,10 @@ const DashboardLayout = () => {
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
-                  isActive
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive
                     ? 'bg-secondary text-primary font-bold shadow-md shadow-secondary/20'
                     : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                }`}
+                  }`}
               >
                 {item.icon}
                 <span>{item.name}</span>
@@ -177,11 +176,10 @@ const DashboardLayout = () => {
                       key={item.path}
                       to={item.path}
                       onClick={() => setMobileOpen(false)}
-                      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
-                        isActive
+                      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive
                           ? 'bg-secondary text-primary font-bold shadow-md shadow-secondary/20'
                           : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                      }`}
+                        }`}
                     >
                       {item.icon}
                       <span>{item.name}</span>
@@ -213,19 +211,6 @@ const DashboardLayout = () => {
         {/* Header - Desktop only */}
         <header className="hidden md:flex items-center justify-between bg-white dark:bg-slate-800 px-8 py-4 border-b border-slate-100 dark:border-slate-700 shadow-sm transition-colors duration-200">
           <div>
-            <h1 className="text-xl font-bold text-slate-800 dark:text-white uppercase tracking-wide">
-              {location.pathname === '/profile'
-                ? 'Profile Settings'
-                : location.pathname === '/wallet-dashboard'
-                ? 'Staff Wallet & Expenses'
-                : location.pathname === '/reports'
-                ? 'Reports & Analytics'
-                : location.pathname === '/admin'
-                ? 'Admin Settings'
-                : location.pathname === '/audit-logs'
-                ? 'Audit Trail & Activity'
-                : 'Dashboard'}
-            </h1>
             <p className="text-xs text-slate-400">Welcome, {user.name} ({user.role})</p>
           </div>
           <div className="flex items-center gap-3">
