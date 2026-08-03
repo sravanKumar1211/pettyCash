@@ -21,7 +21,7 @@ export const checkFinanceExpirations = async () => {
 
     for (const req of pendingFinanceRequests) {
       const referenceDate = req.principalActionDate || req.updatedAt;
-      if (isWorkingDaysExpired(referenceDate, 4)) {
+      if (await isWorkingDaysExpired(referenceDate, 4)) {
         logger.warn(`⏳ Request ${req.id} ("${req.title}") expired after 4 working days in Finance. Returning to Principal.`);
 
         const t = await sequelize.transaction();
@@ -38,10 +38,32 @@ export const checkFinanceExpirations = async () => {
             requestId: req.id,
             fromStatus: oldStatus,
             toStatus: REQUEST_STATUS.EXPIRED_RETURNED,
-            actionBy: req.userId, // System automated action
+            actionBy: req.principalId || req.userId,
             actionRole: 'SYSTEM',
             comment: 'Automatically returned to Principal review due to 4 working days Finance inactivity.',
           }, { transaction: t });
+
+          // Notify Principal and Staff in DB
+          const principalId = req.principalId;
+          const notifyUserIds = new Set([req.userId]);
+          if (principalId) notifyUserIds.add(principalId);
+
+          // Import Notification model dynamically if needed or from index
+          const { Notification: NotificationModel, User: UserModel } = await import('../models/index.js');
+          if (!principalId) {
+            const principals = await UserModel.findAll({ where: { role: 'Principal' } });
+            principals.forEach(p => notifyUserIds.add(p.id));
+          }
+
+          for (const uId of notifyUserIds) {
+            await NotificationModel.create({
+              userId: uId,
+              title: 'Finance Approval Expired',
+              message: `Finance approval expired for request "${req.title}". Returned to Principal.`,
+              type: 'WORKFLOW',
+              metadata: { requestId: req.id },
+            }, { transaction: t });
+          }
 
           await t.commit();
 

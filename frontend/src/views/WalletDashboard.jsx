@@ -3,6 +3,8 @@ import { useSelector } from 'react-redux';
 import { selectCurrentUser } from '../store/slices/authSlice.js';
 import api from '../services/api.js';
 import DocumentViewerModal from '../components/DocumentViewerModal.jsx';
+import { formatINR } from '../utils/currencyFormatter.js';
+import { normalizeAttachments } from '../utils/attachmentNormalizer.js';
 import {
   Chart as ChartJS,
   ArcElement,
@@ -15,7 +17,6 @@ import {
 } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
 import {
-  FiDollarSign,
   FiAlertTriangle,
   FiPlus,
   FiSearch,
@@ -28,6 +29,9 @@ import {
   FiArrowDownRight,
   FiFolder,
   FiTrendingUp,
+  FiCreditCard,
+  FiX,
+  FiPaperclip,
 } from 'react-icons/fi';
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, Title);
@@ -66,13 +70,46 @@ const WalletDashboard = () => {
   const [expenseCategory, setExpenseCategory] = useState('Office Supplies');
   const [expenseVendor, setExpenseVendor] = useState('');
   const [expenseDateInput, setExpenseDateInput] = useState(new Date().toISOString().split('T')[0]);
-  const [receiptFile, setReceiptFile] = useState(null);
-  const [invoiceFile, setInvoiceFile] = useState(null);
-  const [supportingFiles, setSupportingFiles] = useState([]);
+  const [attachments, setAttachments] = useState([]);
   const [formError, setFormError] = useState('');
 
   // Viewer Modal State
   const [previewDoc, setPreviewDoc] = useState(null);
+
+  const handleFileChange = (e) => {
+    setFormError('');
+    const files = Array.from(e.target.files);
+    const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+    const maxSize = 10 * 1024 * 1024; // 10MB
+
+    const newAttachments = [];
+    for (const file of files) {
+      if (!validTypes.includes(file.type)) {
+        setFormError(`File type of "${file.name}" is not allowed. Only JPEG, PNG, WEBP, and PDF documents are allowed.`);
+        return;
+      }
+      if (file.size > maxSize) {
+        setFormError(`File "${file.name}" exceeds the 10MB limit.`);
+        return;
+      }
+      newAttachments.push({
+        file,
+        previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+      });
+    }
+    setAttachments((prev) => [...prev, ...newAttachments]);
+  };
+
+  const handleRemoveAttachment = (index) => {
+    setAttachments((prev) => {
+      const updated = [...prev];
+      if (updated[index].previewUrl) {
+        URL.revokeObjectURL(updated[index].previewUrl);
+      }
+      updated.splice(index, 1);
+      return updated;
+    });
+  };
 
   const fetchStats = async () => {
     try {
@@ -100,7 +137,7 @@ const WalletDashboard = () => {
       const res = await api.get(`/expenses?${query}`);
       setExpensesData(res.data.data);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to fetch expenses history.');
+      console.error('Failed to fetch expenses list:', err);
     } finally {
       setLoading(false);
     }
@@ -108,9 +145,6 @@ const WalletDashboard = () => {
 
   useEffect(() => {
     fetchStats();
-  }, []);
-
-  useEffect(() => {
     fetchExpensesList();
   }, [search, categoryFilter, startDate, endDate, sortBy, order, page]);
 
@@ -118,14 +152,19 @@ const WalletDashboard = () => {
     e.preventDefault();
     setFormError('');
 
-    const amt = parseFloat(expenseAmount);
-    if (isNaN(amt) || amt <= 0) {
-      setFormError('Please enter a valid expense amount.');
+    if (!expenseTitle || !expenseAmount || !expenseVendor) {
+      setFormError('Please fill out all required fields.');
       return;
     }
 
-    if (stats?.walletBalance && amt > stats.walletBalance) {
-      setFormError(`Insufficient wallet balance ($${stats.walletBalance.toFixed(2)}). You cannot spend beyond your available funds.`);
+    const amt = parseFloat(expenseAmount);
+    if (isNaN(amt) || amt <= 0) {
+      setFormError('Expense amount must be a positive number.');
+      return;
+    }
+
+    if (stats && amt > stats.walletBalance) {
+      setFormError(`Insufficient wallet balance (${formatINR(stats.walletBalance)}). You cannot spend beyond your available funds.`);
       return;
     }
 
@@ -137,30 +176,29 @@ const WalletDashboard = () => {
       formData.append('vendor', expenseVendor);
       formData.append('expenseDate', expenseDateInput);
 
-      if (receiptFile) formData.append('receipt', receiptFile);
-      if (invoiceFile) formData.append('invoice', invoiceFile);
-      if (supportingFiles && supportingFiles.length > 0) {
-        for (let i = 0; i < supportingFiles.length; i++) {
-          formData.append('supportingDocs', supportingFiles[i]);
-        }
-      }
+      attachments.forEach((att) => {
+        formData.append('attachments', att.file);
+      });
 
       await api.post('/expenses', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      // Revoke preview URLs to avoid memory leaks
+      attachments.forEach((att) => {
+        if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
       });
 
       setShowExpenseModal(false);
       setExpenseTitle('');
       setExpenseAmount('');
       setExpenseVendor('');
-      setReceiptFile(null);
-      setInvoiceFile(null);
-      setSupportingFiles([]);
+      setAttachments([]);
 
       fetchStats();
       fetchExpensesList();
     } catch (err) {
-      setFormError(err.response?.data?.message || 'Failed to submit expense entry.');
+      setFormError(err.response?.data?.message || 'Failed to record expense entry.');
     }
   };
 
@@ -169,7 +207,7 @@ const WalletDashboard = () => {
     datasets: [
       {
         data: stats?.categoryChart?.map((c) => c.amount) || [1],
-        backgroundColor: ['#3338A0', '#FCC61D', '#4E53BD', '#FDD758', '#0EA5E9', '#10B981', '#94A3B8'],
+        backgroundColor: ['#3338A0', '#FCC61D', '#4E53BD', '#FDD758', '#94A3B8', '#10B981', '#F43F5E'],
         borderWidth: 2,
         borderColor: '#ffffff',
       },
@@ -177,11 +215,11 @@ const WalletDashboard = () => {
   };
 
   const barData = {
-    labels: stats?.categoryChart?.map((c) => c.category) || [],
+    labels: stats?.monthlyChart?.map((m) => m.month) || [],
     datasets: [
       {
-        label: 'Spent Amount ($)',
-        data: stats?.categoryChart?.map((c) => c.amount) || [],
+        label: 'Spent Amount (₹)',
+        data: stats?.monthlyChart?.map((m) => m.amount) || [],
         backgroundColor: '#3338A0',
         borderRadius: 8,
       },
@@ -190,19 +228,21 @@ const WalletDashboard = () => {
 
   return (
     <div className="space-y-8">
-      {/* Top Header */}
+      {/* HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">Staff Wallet & Expense Portal</h2>
-          <p className="text-sm text-slate-500">Track petty cash spending, upload receipts to Cloudflare R2, and manage ledger balances.</p>
+          <h2 className="text-2xl font-bold text-slate-800">Wallet & Expense Ledger</h2>
+          <p className="text-sm text-slate-500">Track user wallet balance, submit expense entries with receipts, and analyze spending patterns.</p>
         </div>
-        <button
-          onClick={() => setShowExpenseModal(true)}
-          className="flex items-center justify-center gap-2 px-5 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl shadow-lg shadow-primary-10/40 transition text-sm"
-        >
-          <FiPlus className="text-lg" />
-          <span>New Expense Entry</span>
-        </button>
+        {user?.role === 'Staff' && (
+          <button
+            onClick={() => setShowExpenseModal(true)}
+            className="flex items-center justify-center gap-2 px-5 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl shadow-lg shadow-primary-10/40 transition text-sm"
+          >
+            <FiPlus className="text-lg" />
+            <span>New Expense Entry</span>
+          </button>
+        )}
       </div>
 
       {/* 20% LOW BALANCE ALERT BANNER */}
@@ -215,7 +255,7 @@ const WalletDashboard = () => {
             <div>
               <h4 className="font-bold text-sm">20% Low Wallet Balance Warning!</h4>
               <p className="text-xs text-amber-800">
-                Your wallet balance (${stats?.walletBalance?.toFixed(2)}) has fallen below 20% of your total credited funds (${stats?.totalCredited?.toFixed(2)}). Please submit a new cash request to replenish.
+                Your wallet balance ({formatINR(stats?.walletBalance)}) has fallen below 20% of your total credited funds ({formatINR(stats?.totalCredited)}). Please submit a new cash request to replenish.
               </p>
             </div>
           </div>
@@ -227,20 +267,20 @@ const WalletDashboard = () => {
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Available Wallet Balance</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">${stats?.walletBalance?.toFixed(2) || '0.00'}</h3>
+            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.walletBalance || 0)}</h3>
             <span className="text-[11px] font-semibold text-emerald-600 inline-flex items-center gap-1 mt-1">
               <FiArrowUpRight /> Ready for expenses
             </span>
           </div>
           <div className="h-12 w-12 bg-primary-10 text-primary rounded-2xl flex items-center justify-center text-2xl font-bold">
-            <FiDollarSign />
+            <FiCreditCard />
           </div>
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Lifetime Credited</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">${stats?.totalCredited?.toFixed(2) || '0.00'}</h3>
+            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.totalCredited || 0)}</h3>
             <span className="text-[11px] font-semibold text-slate-400 inline-flex items-center gap-1 mt-1">
               From approved cash cheques
             </span>
@@ -253,7 +293,7 @@ const WalletDashboard = () => {
         <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Expense Settled</p>
-            <h3 className="text-2xl font-bold text-slate-800 mt-1">${stats?.totalSpent?.toFixed(2) || '0.00'}</h3>
+            <h3 className="text-2xl font-bold text-slate-800 mt-1">{formatINR(stats?.totalSpent || 0)}</h3>
             <span className="text-[11px] font-semibold text-amber-600 inline-flex items-center gap-1 mt-1">
               <FiArrowDownRight /> Total receipts uploaded
             </span>
@@ -377,7 +417,7 @@ const WalletDashboard = () => {
                       </span>
                     </td>
                     <td className="py-3.5 text-xs text-slate-500">{exp.expenseDate}</td>
-                    <td className="py-3.5 font-bold text-red-600">-${parseFloat(exp.amount).toFixed(2)}</td>
+                    <td className="py-3.5 font-bold text-red-600">-{formatINR(exp.amount)}</td>
                     <td className="py-3.5 text-right space-x-2">
                       {exp.receiptUrl && (
                         <button
@@ -395,7 +435,7 @@ const WalletDashboard = () => {
                           <FiFileText /> Invoice
                         </button>
                       )}
-                      {exp.supportingDocs && exp.supportingDocs.map((docUrl, idx) => (
+                      {normalizeAttachments(exp.supportingDocs).map((docUrl, idx) => (
                         <button
                           key={idx}
                           onClick={() => setPreviewDoc({ url: docUrl, title: `Supporting Document ${idx + 1}` })}
@@ -436,7 +476,7 @@ const WalletDashboard = () => {
       </div>
 
       {/* NEW EXPENSE ENTRY MODAL WITH FILE UPLOADS */}
-      {showExpenseModal && (
+      {user?.role === 'Staff' && showExpenseModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
             <h3 className="text-xl font-bold text-slate-800 mb-4">Record New Expense Entry</h3>
@@ -513,35 +553,54 @@ const WalletDashboard = () => {
               {/* File Attachment Pickers */}
               <div className="border-t border-slate-100 pt-3 space-y-3">
                 <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Receipt Document (PNG, JPG, PDF)</label>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(e) => setReceiptFile(e.target.files[0])}
-                    className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary-10 file:text-primary hover:file:bg-primary hover:file:text-white transition"
-                  />
+                  <label className="block font-semibold text-slate-500 uppercase mb-1">Attach Bills (PNG, JPG, PDF - Max 10MB)</label>
+                  <div className="border-2 border-dashed border-slate-200 hover:border-primary rounded-2xl p-4 text-center cursor-pointer transition relative">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      onChange={handleFileChange}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <div className="text-slate-400 space-y-1">
+                      <FiPaperclip className="mx-auto text-2xl" />
+                      <p className="font-semibold text-xs text-slate-600">Choose Files or Drag & Drop</p>
+                      <p className="text-[10px] text-slate-400">Multiple files supported</p>
+                    </div>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Invoice Document (Optional PDF/Image)</label>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={(e) => setInvoiceFile(e.target.files[0])}
-                    className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-purple-50 file:text-purple-700 hover:file:bg-purple-600 hover:file:text-white transition"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Supporting Documents (Multiple PDFs/Images)</label>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,application/pdf"
-                    onChange={(e) => setSupportingFiles(Array.from(e.target.files))}
-                    className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 transition"
-                  />
-                </div>
+                {attachments.length > 0 && (
+                  <div className="grid grid-cols-2 gap-3 mt-3">
+                    {attachments.map((att, idx) => (
+                      <div key={idx} className="relative p-2 border border-slate-100 rounded-xl bg-slate-50/50 flex items-center gap-2 group">
+                        {att.previewUrl ? (
+                          <img
+                            src={att.previewUrl}
+                            alt={att.file.name}
+                            className="h-10 w-10 object-cover rounded-lg bg-white shrink-0 border border-slate-200"
+                          />
+                        ) : (
+                          <div className="h-10 w-10 bg-red-50 text-red-600 rounded-lg flex items-center justify-center text-lg shrink-0 border border-red-100">
+                            <FiFileText />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-slate-700 text-[10px]">{att.file.name}</p>
+                          <p className="text-[9px] text-slate-400">{(att.file.size / 1024 / 1024).toFixed(2)} MB</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAttachment(idx)}
+                          className="h-5 w-5 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center hover:bg-rose-600 hover:text-white transition shadow-sm text-xs shrink-0"
+                          title="Remove file"
+                        >
+                          <FiX />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-3 justify-end pt-4 border-t border-slate-100">

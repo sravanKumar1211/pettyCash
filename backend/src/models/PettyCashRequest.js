@@ -34,6 +34,15 @@ const PettyCashRequest = sequelize.define('PettyCashRequest', {
     type: DataTypes.STRING,
     allowNull: false,
   },
+  priority: {
+    type: DataTypes.ENUM('Low', 'Medium', 'High'),
+    allowNull: false,
+    defaultValue: 'Medium',
+  },
+  difference: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+  },
   status: {
     type: DataTypes.ENUM(
       'SUBMITTED',

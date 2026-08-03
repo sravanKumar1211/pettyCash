@@ -21,22 +21,22 @@ class ExpenseService {
     }
 
     // 2. Upload Document Attachments
-    let receiptUrl = null;
-    let invoiceUrl = null;
-    const supportingDocs = [];
+    const uploadedUrls = [];
+    const attachmentFiles = [
+      ...(files.attachments || []),
+      ...(files['attachments[]'] || [])
+    ];
 
-    if (files.receipt && files.receipt[0]) {
-      receiptUrl = await storageService.uploadFile(files.receipt[0]);
-    }
-    if (files.invoice && files.invoice[0]) {
-      invoiceUrl = await storageService.uploadFile(files.invoice[0]);
-    }
-    if (files.supportingDocs) {
-      for (const docFile of files.supportingDocs) {
-        const docUrl = await storageService.uploadFile(docFile);
-        if (docUrl) supportingDocs.push(docUrl);
+    for (const file of attachmentFiles) {
+      const fileUrl = await storageService.uploadFile(file);
+      if (fileUrl) {
+        uploadedUrls.push(fileUrl);
       }
     }
+
+    const receiptUrl = uploadedUrls[0] || null;
+    const invoiceUrl = uploadedUrls[1] || null;
+    const supportingDocs = uploadedUrls.slice(2);
 
     // 3. Database Transaction: Debit Wallet & Create Expense Entry
     const t = await sequelize.transaction();
@@ -97,9 +97,11 @@ class ExpenseService {
     });
   }
 
-  async getExpenseStats(userId) {
-    const { expenses } = await expenseRepository.findFiltered({ userId, limit: 1000 });
-    const wallet = await walletRepository.findByUserId(userId);
+  async getExpenseStats(userId, userRole = 'Staff') {
+    const isStaff = userRole === 'Staff';
+    const targetUserId = isStaff ? userId : null;
+    const { expenses } = await expenseRepository.findFiltered({ userId: targetUserId, limit: 1000 });
+    const wallet = await walletRepository.findByUserId(userId, userRole);
 
     const categoryTotals = {};
     let totalExpenseAmount = 0;
@@ -112,7 +114,7 @@ class ExpenseService {
 
     // Check 20% Low Balance Alert threshold
     const creditEntries = await WalletLedger.findAll({
-      where: { walletId: wallet.id, type: 'CREDIT' },
+      where: isStaff ? { walletId: wallet.id, type: 'CREDIT' } : { type: 'CREDIT' },
     });
     const totalCredited = creditEntries.reduce((sum, entry) => sum + parseFloat(entry.amount), 0);
     const newBalance = parseFloat(wallet.balance);

@@ -47,6 +47,7 @@ Wallet.hasMany(WalletLedger, { foreignKey: 'walletId', as: 'ledgerEntries', onDe
 WalletLedger.belongsTo(Wallet, { foreignKey: 'walletId' });
 WalletLedger.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 WalletLedger.belongsTo(User, { foreignKey: 'performedBy', as: 'performer' });
+WalletLedger.belongsTo(PettyCashRequest, { foreignKey: 'requestId', as: 'request' });
 
 // User <-> ExpenseEntry
 User.hasMany(ExpenseEntry, { foreignKey: 'userId', as: 'expenses', onDelete: 'CASCADE' });

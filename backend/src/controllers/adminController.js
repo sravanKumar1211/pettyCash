@@ -123,16 +123,6 @@ class AdminController {
     }
   }
 
-  // Bulk Actions
-  async executeBulkAction(req, res, next) {
-    try {
-      const results = await adminService.executeBulkAction(req.user, req.body);
-      return ApiResponse.success(res, 'Bulk action executed.', results);
-    } catch (error) {
-      next(error);
-    }
-  }
-
   // Audit Logs
   async getAuditLogs(req, res, next) {
     try {

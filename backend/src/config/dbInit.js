@@ -1,4 +1,4 @@
-import { sequelize, User, CashPool, Wallet, Category, SystemSetting } from '../models/index.js';
+import { sequelize, User, Wallet, Category, SystemSetting } from '../models/index.js';
 import logger from '../utils/logger.js';
 
 const initializeDatabase = async () => {
@@ -6,15 +6,6 @@ const initializeDatabase = async () => {
     logger.info('🔄 Syncing database tables...');
     await sequelize.sync({ alter: true });
     logger.info('✅ Database schema synced.');
-
-    // Seed default cash pool if not present
-    const poolCount = await CashPool.count();
-    if (poolCount === 0) {
-      await CashPool.create({
-        balance: 10000.00,
-      });
-      logger.info('💰 Default Cash Pool seeded with $10,000.00');
-    }
 
     // Seed default Principal user
     const principalEmail = 'principal@pettycash.com';

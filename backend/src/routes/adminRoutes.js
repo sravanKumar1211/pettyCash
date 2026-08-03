@@ -26,9 +26,6 @@ router.delete('/holidays/:id', protect, authorize('Principal', 'Finance Head'), 
 router.get('/settings', protect, authorize('Principal', 'Finance Head'), adminController.getSettings);
 router.put('/settings', protect, authorize('Principal', 'Finance Head'), adminController.updateSettings);
 
-// Bulk Actions
-router.post('/bulk-action', protect, authorize('Principal', 'Finance Head'), adminController.executeBulkAction);
-
 // Audit Logs
 router.get('/audit-logs', protect, authorize('Principal', 'Finance Head'), adminController.getAuditLogs);
 

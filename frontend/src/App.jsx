@@ -20,6 +20,7 @@ const WalletDashboard = lazy(() => import('./views/WalletDashboard'));
 const ReportsHub = lazy(() => import('./views/ReportsHub'));
 const AdminSettings = lazy(() => import('./views/AdminSettings'));
 const AuditLogsView = lazy(() => import('./views/AuditLogsView'));
+const Unauthorized = lazy(() => import('./views/Unauthorized'));
 
 const PageFallback = () => (
   <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
@@ -49,8 +50,14 @@ function App() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/wallet-dashboard" element={<WalletDashboard />} />
             <Route path="/reports" element={<ReportsHub />} />
-            <Route path="/admin" element={<AdminSettings />} />
-            <Route path="/audit-logs" element={<AuditLogsView />} />
+            <Route
+              path="/admin"
+              element={user?.role === 'Principal' ? <AdminSettings /> : <Unauthorized />}
+            />
+            <Route
+              path="/audit-logs"
+              element={user?.role === 'Principal' || user?.role === 'Finance Head' ? <AuditLogsView /> : <Unauthorized />}
+            />
             <Route path="/profile" element={<Profile />} />
           </Route>
 

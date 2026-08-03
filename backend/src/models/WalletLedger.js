@@ -23,6 +23,14 @@ const WalletLedger = sequelize.define('WalletLedger', {
     type: DataTypes.UUID,
     allowNull: true,
   },
+  referenceNumber: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  chequeNumber: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
   type: {
     type: DataTypes.ENUM('CREDIT', 'DEBIT'),
     allowNull: false,

@@ -26,8 +26,8 @@ const envSchema = z.object({
   REDIS_PORT: z.coerce.number().default(6379),
   REDIS_PASSWORD: z.string().optional().default(''),
 
-  JWT_ACCESS_SECRET: z.string().min(8, 'Access secret must be at least 8 chars'),
-  JWT_REFRESH_SECRET: z.string().min(8, 'Refresh secret must be at least 8 chars'),
+  JWT_ACCESS_SECRET: z.string().min(8, 'Access secret must be at least 8 chars').default('petty_cash_jwt_access_secret_key_2026'),
+  JWT_REFRESH_SECRET: z.string().min(8, 'Refresh secret must be at least 8 chars').default('petty_cash_jwt_refresh_secret_key_2026'),
   JWT_ACCESS_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
 

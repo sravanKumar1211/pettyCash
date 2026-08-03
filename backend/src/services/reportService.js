@@ -3,8 +3,8 @@ import { PettyCashRequest, ExpenseEntry, Wallet, WalletLedger, User, RequestAudi
 import cacheService from './cacheService.js';
 
 class ReportService {
-  async getReport(reportType, { startDate, endDate, category, userId }) {
-    const cacheKey = `report:${reportType}:${startDate || ''}:${endDate || ''}:${category || ''}:${userId || ''}`;
+  async getReport(reportType, { startDate, endDate, category, userId, status }) {
+    const cacheKey = `report:${reportType}:${startDate || ''}:${endDate || ''}:${category || ''}:${userId || ''}:${status || ''}`;
     const cachedData = await cacheService.get(cacheKey);
     if (cachedData) {
       return cachedData;
@@ -17,19 +17,22 @@ class ReportService {
         reportResult = await this.generateWalletReport({ userId });
         break;
       case 'expense':
-        reportResult = await this.generateExpenseReport({ startDate, endDate, category, userId });
+        reportResult = await this.generateExpenseReport({ startDate, endDate, category, userId, status });
         break;
       case 'ledger':
-        reportResult = await this.generateLedgerReport({ startDate, endDate, userId });
+        reportResult = await this.generateLedgerReport({ startDate, endDate, userId, status });
+        break;
+      case 'audit':
+        reportResult = await this.generateAuditReport({ startDate, endDate, status });
         break;
       case 'category':
-        reportResult = await this.generateCategoryReport({ startDate, endDate });
+        reportResult = await this.generateCategoryReport({ startDate, endDate, status });
         break;
       case 'monthly':
-        reportResult = await this.generateMonthlyReport();
+        reportResult = await this.generateMonthlyReport({ startDate, endDate, status });
         break;
       case 'user':
-        reportResult = await this.generateUserReport();
+        reportResult = await this.generateUserReport({ startDate, endDate, status });
         break;
       case 'approval':
         reportResult = await this.generateApprovalReport();
@@ -125,7 +128,20 @@ class ReportService {
     };
   }
 
-  async generateLedgerReport({ startDate, endDate, userId }) {
+  getRequestStatuses(status) {
+    if (status === 'Pending') {
+      return ['SUBMITTED', 'APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'CLARIFICATION_REQUESTED', 'EXPIRED_RETURNED'];
+    }
+    if (status === 'Approved') {
+      return ['APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'];
+    }
+    if (status === 'Rejected') {
+      return ['REJECTED_PRINCIPAL', 'REJECTED_FINANCE'];
+    }
+    return null;
+  }
+
+  async generateLedgerReport({ startDate, endDate, userId, status }) {
     const where = {};
     if (userId) where.userId = userId;
     if (startDate || endDate) {
@@ -134,23 +150,36 @@ class ReportService {
       if (endDate) where.createdAt[Op.lte] = new Date(endDate);
     }
 
+    const requestStatuses = this.getRequestStatuses(status);
+    const include = [
+      { model: User, as: 'user', attributes: ['id', 'name', 'email'] },
+      { model: User, as: 'performer', attributes: ['id', 'name'] },
+    ];
+
+    if (status && status !== 'All') {
+      include.push({
+        model: PettyCashRequest,
+        as: 'request',
+        where: { status: requestStatuses },
+        required: true,
+      });
+    }
+
     const ledgers = await WalletLedger.findAll({
       where,
-      include: [
-        { model: User, as: 'user', attributes: ['id', 'name', 'email'] },
-        { model: User, as: 'performer', attributes: ['id', 'name'] },
-      ],
+      include,
       order: [['createdAt', 'DESC']],
     });
 
     const rows = ledgers.map((l) => ({
       date: l.createdAt,
-      userName: l.user?.name || 'Staff',
       type: l.type,
-      amount: parseFloat(l.amount),
-      balanceAfter: parseFloat(l.balanceAfter),
+      reference: l.referenceNumber || (l.chequeNumber ? `REF-${l.chequeNumber}` : `REF-${l.id.substring(0, 8)}`),
       description: l.description,
-      performedBy: l.performer?.name || 'System',
+      credit: l.type === 'CREDIT' ? parseFloat(l.amount) : 0,
+      debit: l.type === 'DEBIT' ? parseFloat(l.amount) : 0,
+      runningBalance: parseFloat(l.balanceAfter),
+      createdBy: l.performer?.name || 'System',
     }));
 
     return {
@@ -160,7 +189,7 @@ class ReportService {
     };
   }
 
-  async generateCategoryReport({ startDate, endDate }) {
+  async generateCategoryReport({ startDate, endDate, status }) {
     const where = {};
     if (startDate || endDate) {
       where.expenseDate = {};
@@ -168,7 +197,18 @@ class ReportService {
       if (endDate) where.expenseDate[Op.lte] = endDate;
     }
 
-    const expenses = await ExpenseEntry.findAll({ where });
+    const requestStatuses = this.getRequestStatuses(status);
+    const include = [];
+    if (status && status !== 'All') {
+      include.push({
+        model: PettyCashRequest,
+        as: 'request',
+        where: { status: requestStatuses },
+        required: true,
+      });
+    }
+
+    const expenses = await ExpenseEntry.findAll({ where, include });
 
     const categoryMap = {};
     let grandTotal = 0;
@@ -195,8 +235,28 @@ class ReportService {
     };
   }
 
-  async generateMonthlyReport() {
+  async generateMonthlyReport({ startDate, endDate, status }) {
+    const where = {};
+    if (startDate || endDate) {
+      where.expenseDate = {};
+      if (startDate) where.expenseDate[Op.gte] = startDate;
+      if (endDate) where.expenseDate[Op.lte] = endDate;
+    }
+
+    const requestStatuses = this.getRequestStatuses(status);
+    const include = [];
+    if (status && status !== 'All') {
+      include.push({
+        model: PettyCashRequest,
+        as: 'request',
+        where: { status: requestStatuses },
+        required: true,
+      });
+    }
+
     const expenses = await ExpenseEntry.findAll({
+      where,
+      include,
       order: [['expenseDate', 'ASC']],
     });
 
@@ -219,36 +279,50 @@ class ReportService {
     };
   }
 
-  async generateUserReport() {
-    const users = await User.findAll({
-      where: { role: 'Staff' },
-      include: [{ model: Wallet, as: 'wallet' }],
-    });
-
+  async generateUserReport({ startDate, endDate, status }) {
+    const requestStatuses = this.getRequestStatuses(status);
+    const users = await User.findAll({ where: { role: 'Staff' } });
     const rows = [];
-    for (const u of users) {
-      const requests = await PettyCashRequest.findAll({ where: { userId: u.id } });
-      const expenses = await ExpenseEntry.findAll({ where: { userId: u.id } });
+    let totalAllUsersSpent = 0;
 
-      const totalRequested = requests.reduce((sum, r) => sum + parseFloat(r.requestedAmount), 0);
-      const totalApproved = requests.reduce((sum, r) => sum + parseFloat(r.approvedAmount || 0), 0);
-      const totalExpenseSettled = expenses.reduce((sum, e) => sum + parseFloat(e.amount), 0);
+    for (const u of users) {
+      const expensesWhere = { userId: u.id };
+      if (startDate || endDate) {
+        expensesWhere.expenseDate = {};
+        if (startDate) expensesWhere.expenseDate[Op.gte] = startDate;
+        if (endDate) expensesWhere.expenseDate[Op.lte] = endDate;
+      }
+
+      const include = [];
+      if (status && status !== 'All') {
+        include.push({
+          model: PettyCashRequest,
+          as: 'request',
+          where: { status: requestStatuses },
+          required: true,
+        });
+      }
+
+      const expenses = await ExpenseEntry.findAll({ where: expensesWhere, include });
+      const totalUserSpent = expenses.reduce((sum, e) => sum + parseFloat(e.amount), 0);
+      totalAllUsersSpent += totalUserSpent;
 
       rows.push({
         userName: u.name,
-        email: u.email,
-        totalRequestsCount: requests.length,
-        totalRequestedAmount: totalRequested,
-        totalApprovedAmount: totalApproved,
-        totalExpenseSettled,
-        currentWalletBalance: parseFloat(u.wallet?.balance || 0),
+        totalAmount: totalUserSpent,
       });
     }
 
+    const data = rows.map(r => ({
+      userName: r.userName,
+      totalAmount: r.totalAmount,
+      percentage: totalAllUsersSpent > 0 ? parseFloat(((r.totalAmount / totalAllUsersSpent) * 100).toFixed(2)) : 0,
+    }));
+
     return {
       title: 'Staff User Utilization Report',
-      summary: { totalStaffCount: users.length },
-      data: rows,
+      summary: { totalUsersSpent: totalAllUsersSpent },
+      data,
     };
   }
 
@@ -332,6 +406,48 @@ class ReportService {
     return {
       title: 'Pending Requests Lifecycle Report',
       summary: { totalPendingCount: requests.length },
+      data: rows,
+    };
+  }
+
+  async generateAuditReport({ startDate, endDate, status }) {
+    const where = {};
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) where.createdAt[Op.gte] = new Date(startDate);
+      if (endDate) where.createdAt[Op.lte] = new Date(endDate);
+    }
+
+    const requestStatuses = this.getRequestStatuses(status);
+    const include = [{ model: User, as: 'actor', attributes: ['name', 'role'] }];
+
+    if (status && status !== 'All') {
+      include.push({
+        model: PettyCashRequest,
+        where: { status: requestStatuses },
+        required: true,
+      });
+    }
+
+    const logs = await RequestAuditLog.findAll({
+      where,
+      include,
+      order: [['createdAt', 'DESC']],
+    });
+
+    const rows = logs.map(l => ({
+      user: l.actor?.name || 'System',
+      role: l.actionRole || l.actor?.role || '-',
+      action: l.action,
+      module: 'Request Lifecycle',
+      previousValue: l.fromStatus || '-',
+      newValue: l.toStatus || '-',
+      dateTime: l.createdAt,
+    }));
+
+    return {
+      title: 'Global System Audit Lifecycle Report',
+      summary: { totalAuditLogsCount: logs.length },
       data: rows,
     };
   }

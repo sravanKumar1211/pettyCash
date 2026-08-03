@@ -6,6 +6,7 @@ import api from '../services/api.js';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { formatINR } from '../utils/currencyFormatter.js';
 import {
   Chart as ChartJS,
   ArcElement,
@@ -19,7 +20,6 @@ import {
 import { Doughnut } from 'react-chartjs-2';
 import {
   FiPlus,
-  FiDollarSign,
   FiClock,
   FiCheckCircle,
   FiXCircle,
@@ -27,10 +27,13 @@ import {
   FiTrendingUp,
   FiLayers,
   FiHelpCircle,
-  FiCreditCard,
   FiList,
   FiFileText,
-  FiCheckSquare,
+  FiEdit2,
+  FiCheck,
+  FiX,
+  FiLock,
+  FiCreditCard,
 } from 'react-icons/fi';
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, Title);
@@ -40,6 +43,7 @@ const createRequestSchema = z.object({
   description: z.string().min(5, 'Description must be at least 5 characters'),
   amount: z.coerce.number().positive('Amount must be positive'),
   category: z.string().min(1, 'Category is required'),
+  priority: z.enum(['Low', 'Medium', 'High']).optional().default('Medium'),
   attachmentUrl: z.string().optional(),
 });
 
@@ -47,11 +51,8 @@ const issueChequeSchema = z.object({
   chequeNumber: z.string().min(1, 'Cheque number is required'),
   bankName: z.string().min(2, 'Bank name is required'),
   amount: z.coerce.number().positive('Amount must be positive'),
-});
-
-const replenishSchema = z.object({
-  amount: z.coerce.number().positive('Amount must be positive'),
-  description: z.string().min(5, 'Description must be at least 5 characters'),
+  issueDate: z.string().optional(),
+  remarks: z.string().optional(),
 });
 
 const Dashboard = () => {
@@ -65,34 +66,47 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Bulk Selection State
-  const [selectedIds, setSelectedIds] = useState([]);
-
-  // Modals & Panels
+  // Modals
   const [showRequestModal, setShowRequestModal] = useState(false);
-  const [showReplenishModal, setShowReplenishModal] = useState(false);
   const [showChequeModal, setShowChequeModal] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
+
+  // Dedicated Review/Edit Modals
+  const [showPrincipalEditModal, setShowPrincipalEditModal] = useState(false);
+  const [showFinanceEditModal, setShowFinanceEditModal] = useState(false);
+  const [showFinanceApproveModal, setShowFinanceApproveModal] = useState(false);
+
   const [selectedRequest, setSelectedRequest] = useState(null);
 
-  // Form states for reviews
-  const [approvedAmountInput, setApprovedAmountInput] = useState('');
+  // Edit form states
+  const [principalEditForm, setPrincipalEditForm] = useState({
+    title: '',
+    description: '',
+    requestedAmount: '',
+    priority: 'Medium',
+    comment: '',
+  });
+
+  const [financeEditForm, setFinanceEditForm] = useState({
+    approvedAmount: '',
+    comment: '',
+  });
+
+  const [financeApproveForm, setFinanceApproveForm] = useState({
+    approvedAmount: '',
+    comment: '',
+  });
+
   const [reviewComment, setReviewComment] = useState('');
-  const [clarificationQuestion, setClarificationQuestion] = useState('');
-  const [clarificationAnswer, setClarificationAnswer] = useState('');
   const [reviewError, setReviewError] = useState('');
 
-  // Submit forms
+  // RHF Submit forms
   const { register: requestReg, handleSubmit: requestSubmit, formState: { errors: requestErrors }, reset: requestReset } = useForm({
     resolver: zodResolver(createRequestSchema),
   });
 
   const { register: chequeReg, handleSubmit: chequeSubmit, formState: { errors: chequeErrors }, reset: chequeReset } = useForm({
     resolver: zodResolver(issueChequeSchema),
-  });
-
-  const { register: replenishReg, handleSubmit: replenishSubmit, formState: { errors: replenishErrors }, reset: replenishReset } = useForm({
-    resolver: zodResolver(replenishSchema),
   });
 
   const fetchDashboardData = async () => {
@@ -121,49 +135,60 @@ const Dashboard = () => {
     fetchDashboardData();
   }, [user]);
 
-  const toggleSelect = (id) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter(i => i !== id));
-    } else {
-      setSelectedIds([...selectedIds, id]);
-    }
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.length === requests.length) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(requests.map(r => r.id));
-    }
-  };
-
-  const handleBulkAction = async (action) => {
-    if (selectedIds.length === 0) return;
-    try {
-      await api.post('/admin/bulk-action', {
-        action,
-        requestIds: selectedIds,
-        comment: `Bulk ${action} executed by ${user.role}`,
-      });
-      setSelectedIds([]);
-      fetchDashboardData();
-    } catch (err) {
-      alert('Bulk action failed.');
-    }
-  };
-
-  const openReviewModal = async (r) => {
+  const openDetailModal = async (r) => {
     try {
       const res = await api.get(`/requests/${r.id}`);
       setSelectedRequest(res.data.data);
-      setApprovedAmountInput(res.data.data.approvedAmount || res.data.data.requestedAmount);
       setReviewComment('');
-      setClarificationQuestion('');
-      setClarificationAnswer('');
       setReviewError('');
     } catch (err) {
       alert('Failed to load request details.');
     }
+  };
+
+  const openPrincipalEditModal = (r) => {
+    setSelectedRequest(r);
+    setPrincipalEditForm({
+      title: r.title,
+      description: r.description,
+      requestedAmount: r.requestedAmount,
+      priority: r.priority || 'Medium',
+      comment: r.principalComment || '',
+    });
+    setReviewError('');
+    setShowPrincipalEditModal(true);
+  };
+
+  const openFinanceEditModal = (r) => {
+    setSelectedRequest(r);
+    setFinanceEditForm({
+      approvedAmount: r.approvedAmount || r.requestedAmount,
+      comment: r.financeComment || '',
+    });
+    setReviewError('');
+    setShowFinanceEditModal(true);
+  };
+
+  const openFinanceApproveModal = (r) => {
+    setSelectedRequest(r);
+    setFinanceApproveForm({
+      approvedAmount: r.approvedAmount || r.requestedAmount,
+      comment: r.financeComment || '',
+    });
+    setReviewError('');
+    setShowFinanceApproveModal(true);
+  };
+
+  const openChequeModal = (r) => {
+    setSelectedRequest(r);
+    chequeReset({
+      chequeNumber: `CHQ-${Math.floor(100000 + Math.random() * 900000)}`,
+      bankName: 'HDFC Bank',
+      amount: r.approvedAmount || r.requestedAmount,
+      issueDate: new Date().toISOString().split('T')[0],
+      remarks: 'Issued upon Finance approval',
+    });
+    setShowChequeModal(true);
   };
 
   const handleCreateRequest = async (data) => {
@@ -177,120 +202,111 @@ const Dashboard = () => {
     }
   };
 
-  const handleReplenishPool = async (data) => {
-    try {
-      await api.post('/requests/replenish', data);
-      setShowReplenishModal(false);
-      replenishReset();
-      fetchDashboardData();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Replenishment failed.');
-    }
-  };
-
-  const handlePrincipalReview = async (actionType) => {
+  // Requirement 2: Principal Edit Submit (Remains Pending Principal Approval, DOES NOT APPROVE)
+  const handlePrincipalEditSubmit = async (e) => {
+    e.preventDefault();
     try {
       setReviewError('');
-      let status = '';
-      let reqAmount = parseFloat(approvedAmountInput);
-
-      if (actionType === 'FULL_APPROVE') {
-        status = 'APPROVED_PRINCIPAL';
-        reqAmount = parseFloat(selectedRequest.requestedAmount);
-      } else if (actionType === 'PARTIAL_APPROVE') {
-        status = 'PARTIAL_APPROVED_PRINCIPAL';
-        if (isNaN(reqAmount) || reqAmount <= 0 || reqAmount >= parseFloat(selectedRequest.requestedAmount)) {
-          setReviewError('Partial approval amount must be positive and less than requested amount.');
-          return;
-        }
-      } else if (actionType === 'REJECT') {
-        status = 'REJECTED_PRINCIPAL';
-        if (!reviewComment.trim()) {
-          setReviewError('Comment is mandatory when rejecting requests.');
-          return;
-        }
-      } else if (actionType === 'CLARIFICATION') {
-        status = 'CLARIFICATION_REQUESTED';
-        if (!clarificationQuestion.trim()) {
-          setReviewError('Question is mandatory when requesting clarification.');
-          return;
-        }
-      }
-
-      await api.post(`/requests/${selectedRequest.id}/principal-review`, {
-        status,
-        approvedAmount: reqAmount,
-        comment: reviewComment,
-        clarificationQuestion,
-      });
-
+      await api.post(`/requests/${selectedRequest.id}/principal-edit`, principalEditForm);
+      setShowPrincipalEditModal(false);
       setSelectedRequest(null);
       fetchDashboardData();
     } catch (err) {
-      setReviewError(err.response?.data?.message || 'Review failed.');
+      setReviewError(err.response?.data?.message || 'Failed to update request.');
     }
   };
 
-  const handleFinanceReview = async (actionType) => {
+  // Principal Approve / Reject Actions
+  const handlePrincipalAction = async (requestId, actionType, comment = '') => {
     try {
       setReviewError('');
-      let status = '';
-      let reqAmount = parseFloat(approvedAmountInput);
-
-      if (actionType === 'FULL_APPROVE') {
-        status = 'APPROVED_FINANCE';
-      } else if (actionType === 'PARTIAL_APPROVE') {
-        status = 'PARTIAL_APPROVED_FINANCE';
-        if (isNaN(reqAmount) || reqAmount <= 0) {
-          setReviewError('Enter a valid partial approval amount.');
+      let status = actionType === 'APPROVE' ? 'APPROVED_PRINCIPAL' : 'REJECTED_PRINCIPAL';
+      if (actionType === 'REJECT' && !comment.trim()) {
+        const c = prompt('Please enter remarks for rejection:');
+        if (!c || !c.trim()) {
+          alert('Remarks are required for rejection.');
           return;
         }
-      } else if (actionType === 'REJECT') {
-        status = 'REJECTED_FINANCE';
-        if (!reviewComment.trim()) {
-          setReviewError('Comment is mandatory when rejecting requests.');
-          return;
-        }
-      } else if (actionType === 'CLARIFICATION') {
-        status = 'CLARIFICATION_REQUESTED';
-        if (!clarificationQuestion.trim()) {
-          setReviewError('Question is mandatory when requesting clarification.');
-          return;
-        }
+        comment = c;
       }
+      await api.post(`/requests/${requestId}/principal-review`, {
+        status,
+        comment,
+      });
+      setSelectedRequest(null);
+      fetchDashboardData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Action failed.');
+    }
+  };
+
+  // Finance Edit Submit
+  const handleFinanceEditSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      setReviewError('');
+      await api.post(`/requests/${selectedRequest.id}/finance-edit`, financeEditForm);
+      setShowFinanceEditModal(false);
+      setSelectedRequest(null);
+      fetchDashboardData();
+    } catch (err) {
+      setReviewError(err.response?.data?.message || 'Failed to update approved amount.');
+    }
+  };
+
+  // Finance Approve Action (Full or Partial)
+  const handleFinanceApproveSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      setReviewError('');
+      const reqAmt = parseFloat(selectedRequest.requestedAmount);
+      const appAmt = parseFloat(financeApproveForm.approvedAmount);
+
+      if (isNaN(appAmt) || appAmt <= 0) {
+        setReviewError('Approved amount must be positive.');
+        return;
+      }
+      if (appAmt > reqAmt) {
+        setReviewError('Approved amount cannot exceed requested amount.');
+        return;
+      }
+
+      const status = appAmt < reqAmt ? 'PARTIAL_APPROVED_FINANCE' : 'APPROVED_FINANCE';
 
       await api.post(`/requests/${selectedRequest.id}/finance-review`, {
         status,
-        approvedAmount: reqAmount,
-        comment: reviewComment,
-        clarificationQuestion,
+        approvedAmount: appAmt,
+        comment: financeApproveForm.comment,
       });
 
+      setShowFinanceApproveModal(false);
       setSelectedRequest(null);
       fetchDashboardData();
     } catch (err) {
-      setReviewError(err.response?.data?.message || 'Finance review failed.');
+      setReviewError(err.response?.data?.message || 'Finance approval failed.');
     }
   };
 
-  const handleRespondClarification = async () => {
-    if (!clarificationAnswer.trim()) {
-      setReviewError('Answer is required.');
+  // Finance Reject Action
+  const handleFinanceRejectAction = async (requestId) => {
+    const comment = prompt('Please enter remarks for Finance rejection:');
+    if (!comment || !comment.trim()) {
+      alert('Remarks are mandatory when rejecting.');
       return;
     }
     try {
-      setReviewError('');
-      await api.post(`/requests/${selectedRequest.id}/respond-clarification`, {
-        clarificationAnswer,
+      await api.post(`/requests/${requestId}/finance-review`, {
+        status: 'REJECTED_FINANCE',
+        comment,
       });
-      setSelectedRequest(null);
       fetchDashboardData();
     } catch (err) {
-      setReviewError(err.response?.data?.message || 'Failed to submit response.');
+      alert(err.response?.data?.message || 'Rejection failed.');
     }
   };
 
-  const handleIssueCheque = async (data) => {
+  // Issue Cheque & Automatic Wallet Credit
+  const handleIssueChequeSubmit = async (data) => {
     try {
       await api.post(`/requests/${selectedRequest.id}/issue-cheque`, data);
       setShowChequeModal(false);
@@ -299,29 +315,6 @@ const Dashboard = () => {
       fetchDashboardData();
     } catch (err) {
       alert(err.response?.data?.message || 'Cheque issuance failed.');
-    }
-  };
-
-  const handleCreditWallet = async (reqId) => {
-    try {
-      await api.post(`/requests/${reqId}/credit-wallet`);
-      fetchDashboardData();
-      if (selectedRequest) setSelectedRequest(null);
-    } catch (err) {
-      alert(err.response?.data?.message || 'Wallet credit failed.');
-    }
-  };
-
-  const handleSettleExpense = async (reqId) => {
-    try {
-      await api.post(`/requests/${reqId}/settle-expense`, {
-        receiptUrl: 'http://example.com/receipt.pdf',
-        notes: 'Settled against wallet balance',
-      });
-      fetchDashboardData();
-      if (selectedRequest) setSelectedRequest(null);
-    } catch (err) {
-      alert(err.response?.data?.message || 'Expense settlement failed.');
     }
   };
 
@@ -369,27 +362,18 @@ const Dashboard = () => {
           {user.role === 'Staff' && (
             <button
               onClick={() => setShowRequestModal(true)}
-              className="flex items-center gap-2 px-5 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl shadow-lg shadow-primary-10/40 transition text-sm"
+              className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl shadow-lg shadow-primary-10/40 transition text-sm hover:scale-[1.02] active:scale-95"
             >
               <FiPlus className="text-lg" />
               <span>Request Cash</span>
             </button>
           )}
-          {user.role === 'Finance Head' && (
-            <button
-              onClick={() => setShowReplenishModal(true)}
-              className="flex items-center gap-2 px-5 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl shadow-lg shadow-primary-10/40 transition text-sm"
-            >
-              <FiPlus className="text-lg" />
-              <span>Replenish Cash Pool</span>
-            </button>
-          )}
           <button
             onClick={() => setShowLedgerModal(true)}
-            className="flex items-center gap-2 px-4 py-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 font-bold rounded-xl transition text-sm"
+            className="flex items-center gap-2 px-4 py-2.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 font-bold rounded-xl transition text-sm hover:scale-[1.02] active:scale-95"
           >
             <FiList className="text-lg" />
-            <span>Wallet Ledger ({wallet ? `$${parseFloat(wallet.balance).toFixed(2)}` : '$0.00'})</span>
+            <span>Wallet Ledger ({formatINR(wallet?.balance || 0)})</span>
           </button>
         </div>
       </div>
@@ -399,11 +383,11 @@ const Dashboard = () => {
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
             <div className="h-12 w-12 bg-primary-10 text-primary rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiDollarSign />
+              <FiCreditCard />
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">My Wallet Balance</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(wallet?.balance || 0).toFixed(2)}</h3>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(wallet?.balance || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
@@ -412,7 +396,7 @@ const Dashboard = () => {
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Requested</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.totalRequested || 0).toFixed(2)}</h3>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalRequested || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
@@ -421,7 +405,7 @@ const Dashboard = () => {
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Workflow</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.totalPending || 0).toFixed(2)}</h3>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPending || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
@@ -430,7 +414,7 @@ const Dashboard = () => {
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Credited</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.totalPaid || 0).toFixed(2)}</h3>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPaid || 0)}</h3>
             </div>
           </div>
         </div>
@@ -443,7 +427,7 @@ const Dashboard = () => {
               <FiClock />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Decisions</p>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Principal Action</p>
               <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{stats?.pendingRequestsCount || 0}</h3>
             </div>
           </div>
@@ -468,15 +452,16 @@ const Dashboard = () => {
         </div>
       )}
 
+      {/* REQUIREMENT 4: Finance Head Cards (Cash Pool card removed completely) */}
       {user.role === 'Finance Head' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-primary-10 text-primary rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiDollarSign />
+            <div className="h-12 w-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center text-xl font-bold">
+              <FiLayers />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Cash Pool Balance</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.poolBalance || 0).toFixed(2)}</h3>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Finance Action</p>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.pendingDisbursements || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
@@ -485,41 +470,8 @@ const Dashboard = () => {
             </div>
             <div>
               <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Cheques Issued / Disbursed</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.totalDisbursed || 0).toFixed(2)}</h3>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalDisbursed || 0)}</h3>
             </div>
-          </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiLayers />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Finance Action</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">${parseFloat(stats?.pendingDisbursements || 0).toFixed(2)}</h3>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* BULK ACTION TOOLBAR (FOR PRINCIPAL & FINANCE HEAD) */}
-      {(user.role === 'Principal' || user.role === 'Finance Head') && selectedIds.length > 0 && (
-        <div className="p-4 bg-primary text-white rounded-2xl flex items-center justify-between shadow-lg animate-fade-in">
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <FiCheckSquare className="text-lg text-secondary" />
-            <span>{selectedIds.length} request(s) selected for bulk action</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handleBulkAction('REJECT')}
-              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs"
-            >
-              Bulk Reject
-            </button>
-            <button
-              onClick={() => handleBulkAction('APPROVE')}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs"
-            >
-              Bulk Approve Selected
-            </button>
           </div>
         </div>
       )}
@@ -527,108 +479,172 @@ const Dashboard = () => {
       {/* REQUESTS WORKFLOW TABLE & CHART */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 overflow-hidden">
-          <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-4">Complete Petty Cash Requests Workflow</h3>
+          <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-4">Petty Cash Requests Workflow</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 dark:border-slate-700 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  {(user.role === 'Principal' || user.role === 'Finance Head') && (
-                    <th className="pb-3 pr-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.length === requests.length && requests.length > 0}
-                        onChange={toggleSelectAll}
-                        className="rounded text-primary focus:ring-primary"
-                      />
-                    </th>
-                  )}
                   <th className="pb-3">Title & Staff</th>
                   <th className="pb-3">Requested</th>
                   <th className="pb-3">Approved</th>
                   <th className="pb-3">Status</th>
-                  <th className="pb-3 text-right">Action</th>
+                  <th className="pb-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-700 text-sm">
                 {requests.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="py-6 text-center text-slate-400">
+                    <td colSpan="5" className="py-6 text-center text-slate-400">
                       No request records found.
                     </td>
                   </tr>
                 ) : (
-                  requests.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition">
-                      {(user.role === 'Principal' || user.role === 'Finance Head') && (
+                  requests.map((r) => {
+                    const isPrincipalActionable = user.role === 'Principal' && (r.status === 'SUBMITTED' || r.status === 'EXPIRED_RETURNED' || r.status === 'CLARIFICATION_REQUESTED');
+                    const isFinanceActionable = user.role === 'Finance Head' && (r.status === 'APPROVED_PRINCIPAL' || r.status === 'PARTIAL_APPROVED_PRINCIPAL');
+                    const isChequeActionable = user.role === 'Principal' && (r.status === 'APPROVED_FINANCE' || r.status === 'PARTIAL_APPROVED_FINANCE');
+                    const isFinalized = ['REJECTED_PRINCIPAL', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(r.status);
+
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition">
                         <td className="py-3.5 pr-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.includes(r.id)}
-                            onChange={() => toggleSelect(r.id)}
-                            className="rounded text-primary focus:ring-primary"
-                          />
+                          <p className="font-semibold text-slate-800 dark:text-white">{r.title}</p>
+                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                            <span>By {r.requester?.name || 'Staff'}</span>
+                            {r.priority && (
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                r.priority === 'High' ? 'bg-red-100 text-red-700' : r.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {r.priority} Priority
+                              </span>
+                            )}
+                          </div>
                         </td>
-                      )}
-                      <td className="py-3.5 pr-2">
-                        <p className="font-semibold text-slate-800 dark:text-white">{r.title}</p>
-                        <span className="text-xs text-slate-400">By {r.requester?.name || 'Staff'}</span>
-                      </td>
-                      <td className="py-3.5 font-medium text-slate-700 dark:text-slate-200">${parseFloat(r.requestedAmount).toFixed(2)}</td>
-                      <td className="py-3.5 font-semibold text-emerald-600">
-                        {r.approvedAmount ? `$${parseFloat(r.approvedAmount).toFixed(2)}` : '-'}
-                      </td>
-                      <td className="py-3.5">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                            r.status === 'SUBMITTED'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-100'
-                              : r.status.includes('APPROVED_PRINCIPAL')
-                              ? 'bg-blue-50 text-blue-700 border border-blue-100'
-                              : r.status.includes('APPROVED_FINANCE')
-                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-100'
-                              : r.status === 'CHEQUE_ISSUED'
-                              ? 'bg-purple-50 text-purple-700 border border-purple-100'
-                              : r.status === 'WALLET_CREDITED'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                              : r.status === 'EXPENSE_SETTLED'
-                              ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                              : r.status === 'CLARIFICATION_REQUESTED'
-                              ? 'bg-orange-50 text-orange-700 border border-orange-100 animate-pulse'
-                              : r.status === 'EXPIRED_RETURNED'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-100'
-                              : 'bg-red-50 text-red-700 border border-red-100'
-                          }`}
-                        >
-                          {r.status === 'CLARIFICATION_REQUESTED' && <FiHelpCircle />}
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 text-right space-x-2">
-                        <button
-                          onClick={() => openReviewModal(r)}
-                          className="text-xs font-bold text-primary dark:text-secondary hover:underline"
-                        >
-                          Details & Trail
-                        </button>
-                        {user.role === 'Staff' && r.status === 'CHEQUE_ISSUED' && (
-                          <button
-                            onClick={() => handleCreditWallet(r.id)}
-                            className="text-xs px-2 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700"
+                        <td className="py-3.5 font-medium text-slate-700 dark:text-slate-200">{formatINR(r.requestedAmount)}</td>
+                        <td className="py-3.5 font-semibold text-emerald-600">
+                          {r.approvedAmount ? formatINR(r.approvedAmount) : '-'}
+                        </td>
+                        <td className="py-3.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                              r.status === 'SUBMITTED'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-100'
+                                : r.status.includes('APPROVED_PRINCIPAL')
+                                ? 'bg-blue-50 text-blue-700 border border-blue-100'
+                                : r.status.includes('APPROVED_FINANCE')
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+                                : r.status === 'CHEQUE_ISSUED'
+                                ? 'bg-purple-50 text-purple-700 border border-purple-100'
+                                : r.status === 'WALLET_CREDITED'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                                : r.status === 'EXPENSE_SETTLED'
+                                ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                : r.status === 'CLARIFICATION_REQUESTED'
+                                ? 'bg-orange-50 text-orange-700 border border-orange-100 animate-pulse'
+                                : r.status === 'EXPIRED_RETURNED'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-100'
+                                : 'bg-red-50 text-red-700 border border-red-100'
+                            }`}
                           >
-                            Credit Wallet
-                          </button>
-                        )}
-                        {user.role === 'Staff' && r.status === 'WALLET_CREDITED' && (
-                          <button
-                            onClick={() => handleSettleExpense(r.id)}
-                            className="text-xs px-2 py-1 bg-primary text-white rounded font-bold hover:bg-primary-dark"
-                          >
-                            Settle Expense
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                            {r.status === 'CLARIFICATION_REQUESTED' && <FiHelpCircle />}
+                            {r.status === 'EXPIRED_RETURNED' ? 'Returned to Principal (Expired)' : r.status === 'SUBMITTED' ? 'Pending Principal Approval' : r.status}
+                          </span>
+                        </td>
+
+                        {/* REQUIREMENT 5: COMPACT REDESIGNED ACTION BUTTONS UI */}
+                        <td className="py-3.5 text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {/* Dedicated Principal Action Buttons */}
+                            {isPrincipalActionable && (
+                              <>
+                                <button
+                                  onClick={() => handlePrincipalAction(r.id, 'APPROVE')}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Approve Request"
+                                >
+                                  <FiCheck className="text-sm stroke-[3]" />
+                                  <span>Approve</span>
+                                </button>
+                                <button
+                                  onClick={() => openPrincipalEditModal(r)}
+                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Edit Request Details"
+                                >
+                                  <FiEdit2 className="text-xs" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  onClick={() => handlePrincipalAction(r.id, 'REJECT')}
+                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Reject Request"
+                                >
+                                  <FiX className="text-sm stroke-[3]" />
+                                  <span>Reject</span>
+                                </button>
+                              </>
+                            )}
+
+                            {/* Dedicated Finance Action Buttons */}
+                            {isFinanceActionable && (
+                              <>
+                                <button
+                                  onClick={() => openFinanceApproveModal(r)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Approve Full or Partial Amount"
+                                >
+                                  <FiCheck className="text-sm stroke-[3]" />
+                                  <span>Approve</span>
+                                </button>
+                                <button
+                                  onClick={() => openFinanceEditModal(r)}
+                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Edit Approved Amount & Remarks"
+                                >
+                                  <FiEdit2 className="text-xs" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  onClick={() => handleFinanceRejectAction(r.id)}
+                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  title="Reject Request"
+                                >
+                                  <FiX className="text-sm stroke-[3]" />
+                                  <span>Reject</span>
+                                </button>
+                              </>
+                            )}
+
+                            {/* Dedicated Cheque Issuance Button */}
+                            {isChequeActionable && (
+                              <button
+                                onClick={() => openChequeModal(r)}
+                                className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                title="Issue Cheque and Credit Wallet"
+                              >
+                                <FiCreditCard className="text-xs" />
+                                <span>Issue Cheque</span>
+                              </button>
+                            )}
+
+                            {/* Processed Lock Indicator */}
+                            {isFinalized && !isChequeActionable && (
+                              <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded-md">
+                                <FiLock className="text-xs" /> Processed
+                              </span>
+                            )}
+
+                            {/* Details Link */}
+                            <button
+                              onClick={() => openDetailModal(r)}
+                              className="text-xs font-bold text-primary dark:text-secondary hover:underline px-1 py-0.5"
+                            >
+                              Details
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -662,6 +678,264 @@ const Dashboard = () => {
         </div>
       </div>
 
+      {/* PRINCIPAL EDIT MODAL */}
+      {showPrincipalEditModal && selectedRequest && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
+            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Principal Edit Request</h3>
+            <p className="text-xs text-slate-400 mb-4">Editing request by Staff ({selectedRequest.requester?.name}) - Request remains in Pending Principal Approval.</p>
+
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+
+            <form onSubmit={handlePrincipalEditSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Purpose / Title</label>
+                <input
+                  type="text"
+                  value={principalEditForm.title}
+                  onChange={(e) => setPrincipalEditForm({ ...principalEditForm, title: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description</label>
+                <textarea
+                  rows="3"
+                  value={principalEditForm.description}
+                  onChange={(e) => setPrincipalEditForm({ ...principalEditForm, description: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  required
+                ></textarea>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={principalEditForm.requestedAmount}
+                    onChange={(e) => setPrincipalEditForm({ ...principalEditForm, requestedAmount: e.target.value })}
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-emerald-600"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority</label>
+                  <select
+                    value={principalEditForm.priority}
+                    onChange={(e) => setPrincipalEditForm({ ...principalEditForm, priority: e.target.value })}
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  >
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Principal Remarks</label>
+                <input
+                  type="text"
+                  placeholder="Reason for modifications..."
+                  value={principalEditForm.comment}
+                  onChange={(e) => setPrincipalEditForm({ ...principalEditForm, comment: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                />
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowPrincipalEditModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FINANCE EDIT MODAL */}
+      {showFinanceEditModal && selectedRequest && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
+            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Finance Edit Approved Amount</h3>
+            <p className="text-xs text-slate-400 mb-4">Finance can edit approval amount and remarks only.</p>
+
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+
+            <form onSubmit={handleFinanceEditSubmit} className="space-y-4">
+              <div className="p-3 bg-slate-50 dark:bg-slate-700 rounded-xl text-xs space-y-1">
+                <p><strong className="text-slate-500 uppercase">Purpose:</strong> {selectedRequest.title}</p>
+                <p><strong className="text-slate-500 uppercase">Description:</strong> {selectedRequest.description}</p>
+                <p><strong className="text-slate-500 uppercase">Requested Amount:</strong> {formatINR(selectedRequest.requestedAmount)}</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Approved Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={financeEditForm.approvedAmount}
+                  onChange={(e) => setFinanceEditForm({ ...financeEditForm, approvedAmount: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-emerald-600"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Finance Remarks</label>
+                <input
+                  type="text"
+                  placeholder="Reason for modifying amount..."
+                  value={financeEditForm.comment}
+                  onChange={(e) => setFinanceEditForm({ ...financeEditForm, comment: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                />
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowFinanceEditModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FINANCE APPROVAL MODAL */}
+      {showFinanceApproveModal && selectedRequest && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
+            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Finance Approval</h3>
+            <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
+
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+
+            <form onSubmit={handleFinanceApproveSubmit} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-700 rounded-xl text-xs">
+                <div>
+                  <span className="text-slate-400 font-semibold uppercase">Requested</span>
+                  <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{formatINR(selectedRequest.requestedAmount)}</p>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold uppercase">Difference</span>
+                  <p className="text-sm font-bold text-rose-600 mt-0.5">
+                    {formatINR(Math.max(0, parseFloat(selectedRequest.requestedAmount) - (parseFloat(financeApproveForm.approvedAmount) || 0)))}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Approved Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={financeApproveForm.approvedAmount}
+                  onChange={(e) => setFinanceApproveForm({ ...financeApproveForm, approvedAmount: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-emerald-600"
+                  required
+                />
+                <p className="text-[11px] text-slate-400 mt-1">Set amount equal to requested for Full Approval, or lower for Partial Approval.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Finance Remarks</label>
+                <input
+                  type="text"
+                  placeholder="Optional approval remarks..."
+                  value={financeApproveForm.comment}
+                  onChange={(e) => setFinanceApproveForm({ ...financeApproveForm, comment: e.target.value })}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                />
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowFinanceApproveModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold">
+                  Confirm Approval
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CHEQUE ISSUANCE MODAL */}
+      {showChequeModal && selectedRequest && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700">
+            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Issue Cheque</h3>
+            <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
+            <form onSubmit={chequeSubmit(handleIssueChequeSubmit)} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Cheque Number</label>
+                <input
+                  type="text"
+                  placeholder="CHQ-998822"
+                  {...chequeReg('chequeNumber')}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                />
+                {chequeErrors.chequeNumber && <p className="text-xs text-red-500 mt-1">{chequeErrors.chequeNumber.message}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Bank Name</label>
+                <input
+                  type="text"
+                  placeholder="State Bank of India"
+                  {...chequeReg('bankName')}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                />
+                {chequeErrors.bankName && <p className="text-xs text-red-500 mt-1">{chequeErrors.bankName.message}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Cheque Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  defaultValue={selectedRequest.approvedAmount || selectedRequest.requestedAmount}
+                  {...chequeReg('amount')}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 text-sm font-bold text-emerald-600"
+                />
+                {chequeErrors.amount && <p className="text-xs text-red-500 mt-1">{chequeErrors.amount.message}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Remarks</label>
+                <input
+                  type="text"
+                  placeholder="Cheque issuance remarks..."
+                  {...chequeReg('remarks')}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 text-sm"
+                />
+              </div>
+
+              <div className="flex gap-3 justify-end pt-4">
+                <button type="button" onClick={() => setShowChequeModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-semibold">
+                  Issue Cheque & Credit Wallet
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* REQUEST CREATION MODAL */}
       {showRequestModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -669,7 +943,7 @@ const Dashboard = () => {
             <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-4">Request Petty Cash</h3>
             <form onSubmit={requestSubmit(handleCreateRequest)} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Title</label>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Title / Purpose</label>
                 <input
                   type="text"
                   placeholder="e.g. Office Supplies & Printing"
@@ -679,16 +953,30 @@ const Dashboard = () => {
                 {requestErrors.title && <p className="text-xs text-red-500 mt-1">{requestErrors.title.message}</p>}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  placeholder="0.00"
-                  {...requestReg('amount')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                />
-                {requestErrors.amount && <p className="text-xs text-red-500 mt-1">{requestErrors.amount.message}</p>}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.00"
+                    {...requestReg('amount')}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+                  />
+                  {requestErrors.amount && <p className="text-xs text-red-500 mt-1">{requestErrors.amount.message}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority</label>
+                  <select
+                    {...requestReg('priority')}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+                  >
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -712,7 +1000,7 @@ const Dashboard = () => {
                 <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description / Purpose</label>
                 <textarea
                   rows="3"
-                  placeholder="Provide justification..."
+                  placeholder="Provide detailed justification..."
                   {...requestReg('description')}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
                 ></textarea>
@@ -739,75 +1027,25 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* CHEQUE ISSUANCE MODAL */}
-      {showChequeModal && selectedRequest && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Issue Cheque</h3>
-            <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
-            <form onSubmit={chequeSubmit(handleIssueCheque)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Cheque Number</label>
-                <input
-                  type="text"
-                  placeholder="CHQ-998822"
-                  {...chequeReg('chequeNumber')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
-                />
-                {chequeErrors.chequeNumber && <p className="text-xs text-red-500 mt-1">{chequeErrors.chequeNumber.message}</p>}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Bank Name</label>
-                <input
-                  type="text"
-                  placeholder="National Reserve Bank"
-                  {...chequeReg('bankName')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
-                />
-                {chequeErrors.bankName && <p className="text-xs text-red-500 mt-1">{chequeErrors.bankName.message}</p>}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Cheque Amount ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  defaultValue={selectedRequest.approvedAmount || selectedRequest.requestedAmount}
-                  {...chequeReg('amount')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 text-sm font-bold text-emerald-600"
-                />
-                {chequeErrors.amount && <p className="text-xs text-red-500 mt-1">{chequeErrors.amount.message}</p>}
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4">
-                <button type="button" onClick={() => setShowChequeModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 rounded-xl text-sm font-semibold">
-                  Cancel
-                </button>
-                <button type="submit" className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-semibold">
-                  Issue Cheque
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* DETAIL & AUDIT TIMELINE MODAL */}
-      {selectedRequest && !showChequeModal && (
+      {selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-800 w-full max-w-2xl rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative max-h-[90vh] overflow-y-auto">
             <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">{selectedRequest.title}</h3>
             <p className="text-xs text-slate-400 mb-4">Status: <strong className="text-primary">{selectedRequest.status}</strong></p>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6 bg-slate-50 dark:bg-slate-700/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 bg-slate-50 dark:bg-slate-700/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 text-xs">
               <div>
                 <span className="text-slate-400 font-semibold uppercase">Requested</span>
-                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">${parseFloat(selectedRequest.requestedAmount).toFixed(2)}</p>
+                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{formatINR(selectedRequest.requestedAmount)}</p>
               </div>
               <div>
                 <span className="text-slate-400 font-semibold uppercase">Approved</span>
-                <p className="text-sm font-bold text-emerald-600 mt-0.5">${parseFloat(selectedRequest.approvedAmount || selectedRequest.requestedAmount).toFixed(2)}</p>
+                <p className="text-sm font-bold text-emerald-600 mt-0.5">{formatINR(selectedRequest.approvedAmount || selectedRequest.requestedAmount)}</p>
+              </div>
+              <div>
+                <span className="text-slate-400 font-semibold uppercase">Difference</span>
+                <p className="text-sm font-bold text-rose-600 mt-0.5">{formatINR(selectedRequest.difference || 0)}</p>
               </div>
               <div>
                 <span className="text-slate-400 font-semibold uppercase">Category</span>
@@ -823,8 +1061,11 @@ const Dashboard = () => {
                   <div key={log.id} className="relative">
                     <span className="absolute -left-[23px] top-1 h-3 w-3 rounded-full bg-primary ring-4 ring-white dark:ring-slate-800"></span>
                     <p className="text-xs font-bold text-slate-800 dark:text-white">{log.fromStatus ? `${log.fromStatus} → ${log.toStatus}` : log.toStatus}</p>
-                    <span className="text-[11px] text-slate-400">By {log.actor?.name || log.actionRole} ({new Date(log.createdAt).toLocaleString()})</span>
-                    {log.comment && <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 bg-slate-50 dark:bg-slate-700 p-2 rounded-lg border border-slate-100 dark:border-slate-600">"{log.comment}"</p>}
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>By {log.actor?.name || log.actionRole} ({new Date(log.createdAt).toLocaleString()})</span>
+                      {log.ipAddress && <span>• IP: {log.ipAddress}</span>}
+                    </div>
+                    {log.comment && <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 bg-slate-50 dark:bg-slate-700 p-2 rounded-lg border border-slate-100 dark:border-slate-600 font-mono whitespace-pre-wrap">"{log.comment}"</p>}
                   </div>
                 ))}
               </div>

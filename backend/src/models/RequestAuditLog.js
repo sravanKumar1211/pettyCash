@@ -35,6 +35,18 @@ const RequestAuditLog = sequelize.define('RequestAuditLog', {
     type: DataTypes.DECIMAL(10, 2),
     allowNull: true,
   },
+  oldValue: {
+    type: DataTypes.JSON,
+    allowNull: true,
+  },
+  newValue: {
+    type: DataTypes.JSON,
+    allowNull: true,
+  },
+  ipAddress: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
 }, {
   indexes: [
     {

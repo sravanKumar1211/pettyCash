@@ -52,10 +52,9 @@ const DashboardLayout = () => {
     { name: 'Dashboard', path: '/dashboard', icon: <FiHome className="text-xl" /> },
     { name: 'Wallet & Expenses', path: '/wallet-dashboard', icon: <FiCreditCard className="text-xl" /> },
     { name: 'Reports & Analytics', path: '/reports', icon: <FiBarChart2 className="text-xl" /> },
-    ...(user.role === 'Principal' || user.role === 'Finance Head'
+    ...(user.role === 'Principal'
       ? [
           { name: 'Admin & Settings', path: '/admin', icon: <FiSettings className="text-xl" /> },
-          { name: 'Audit Logs', path: '/audit-logs', icon: <FiShield className="text-xl" /> },
         ]
       : []),
     { name: 'Profile & Settings', path: '/profile', icon: <FiUser className="text-xl" /> },

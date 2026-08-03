@@ -59,6 +59,35 @@ const ExpenseEntry = sequelize.define('ExpenseEntry', {
     type: DataTypes.JSON,
     allowNull: true,
     defaultValue: [],
+    get() {
+      const rawValue = this.getDataValue('supportingDocs');
+      if (rawValue === null || rawValue === undefined) {
+        return [];
+      }
+      if (Array.isArray(rawValue)) {
+        return rawValue;
+      }
+      if (typeof rawValue === 'string') {
+        const trimmed = rawValue.trim();
+        if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) return parsed;
+            if (parsed && typeof parsed === 'object') return [parsed];
+          } catch (e) {
+            // Ignore
+          }
+        }
+        if (trimmed === '' || trimmed === 'null' || trimmed === '[]' || trimmed === '{}') {
+          return [];
+        }
+        return [trimmed];
+      }
+      if (typeof rawValue === 'object') {
+        return [rawValue];
+      }
+      return [];
+    }
   },
 }, {
   indexes: [

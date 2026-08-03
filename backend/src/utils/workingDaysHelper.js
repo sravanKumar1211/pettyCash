@@ -37,8 +37,9 @@ export const countWorkingDays = (startDate, endDate = new Date(), holidaySet = n
   return count;
 };
 
-export const isWorkingDaysExpired = (startDate, limitDays = 4, holidaySet = new Set()) => {
+export const isWorkingDaysExpired = async (startDate, limitDays = 4, holidaySet = null) => {
   if (!startDate) return false;
-  const elapsed = countWorkingDays(startDate, new Date(), holidaySet);
+  const set = holidaySet || await getDatabaseHolidaysSet();
+  const elapsed = countWorkingDays(startDate, new Date(), set);
   return elapsed >= limitDays;
 };

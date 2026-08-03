@@ -23,7 +23,7 @@ class ExpenseController {
 
   async getExpenseStats(req, res, next) {
     try {
-      const stats = await expenseService.getExpenseStats(req.user.id);
+      const stats = await expenseService.getExpenseStats(req.user.id, req.user.role);
       return ApiResponse.success(res, 'Expense statistics compiled successfully.', stats);
     } catch (error) {
       next(error);

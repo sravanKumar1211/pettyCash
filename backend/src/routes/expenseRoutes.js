@@ -6,9 +6,8 @@ import { upload } from '../services/storageService.js';
 const router = express.Router();
 
 const uploadFields = upload.fields([
-  { name: 'receipt', maxCount: 1 },
-  { name: 'invoice', maxCount: 1 },
-  { name: 'supportingDocs', maxCount: 5 },
+  { name: 'attachments', maxCount: 10 },
+  { name: 'attachments[]', maxCount: 10 },
 ]);
 
 router.post('/', protect, uploadFields, expenseController.createExpense);

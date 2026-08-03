@@ -107,18 +107,40 @@ const AuditLogsView = () => {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-300 mb-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-300 mb-1">
                     <FiUser />
                     <span className="font-semibold text-slate-700 dark:text-slate-200">{log.actor?.name || log.actionRole}</span>
                     <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-slate-200 dark:bg-slate-600 text-slate-700 dark:text-slate-200 uppercase">
                       {log.actionRole}
                     </span>
+                    {log.ipAddress && (
+                      <span className="text-[10px] text-slate-400">
+                        • IP: {log.ipAddress}
+                      </span>
+                    )}
                   </div>
 
                   {log.comment && (
                     <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-slate-100 dark:border-slate-700 italic">
                       "{log.comment}"
                     </p>
+                  )}
+
+                  {(log.oldValue || log.newValue) && (
+                    <div className="mt-2 text-[11px] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {log.oldValue && (
+                        <div className="bg-red-50/60 dark:bg-red-950/20 p-2 rounded-lg border border-red-100 dark:border-red-900/30 text-red-800 dark:text-red-300">
+                          <strong className="block text-[10px] uppercase font-bold text-red-600">Old Value:</strong>
+                          <pre className="whitespace-pre-wrap font-mono text-[10px]">{JSON.stringify(log.oldValue, null, 2)}</pre>
+                        </div>
+                      )}
+                      {log.newValue && (
+                        <div className="bg-emerald-50/60 dark:bg-emerald-950/20 p-2 rounded-lg border border-emerald-100 dark:border-emerald-900/30 text-emerald-800 dark:text-emerald-300">
+                          <strong className="block text-[10px] uppercase font-bold text-emerald-600">New Value:</strong>
+                          <pre className="whitespace-pre-wrap font-mono text-[10px]">{JSON.stringify(log.newValue, null, 2)}</pre>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

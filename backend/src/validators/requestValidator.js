@@ -70,7 +70,16 @@ export const settleExpenseSchema = z.object({
   notes: z.string().optional(),
 });
 
-export const replenishPoolSchema = z.object({
-  amount: z.coerce.number().positive('Amount must be positive'),
-  description: z.string().min(5, 'Provide a description for replenishment'),
+export const principalEditSchema = z.object({
+  title: z.string().min(3, 'Title must be at least 3 characters'),
+  description: z.string().min(5, 'Description must be at least 5 characters'),
+  requestedAmount: z.coerce.number().positive('Requested amount must be positive'),
+  priority: z.enum(['Low', 'Medium', 'High']).optional().default('Medium'),
+  comment: z.string().optional(),
 });
+
+export const financeEditSchema = z.object({
+  approvedAmount: z.coerce.number().positive('Approved amount must be positive'),
+  comment: z.string().optional(),
+});
+
