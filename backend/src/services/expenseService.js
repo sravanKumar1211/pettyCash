@@ -1,0 +1,136 @@
+import { sequelize, WalletLedger } from '../models/index.js';
+import expenseRepository from '../repositories/expenseRepository.js';
+import walletRepository from '../repositories/walletRepository.js';
+import storageService from './storageService.js';
+import queueService from './queueService.js';
+import logger from '../utils/logger.js';
+
+class ExpenseService {
+  async createExpense(user, expenseData, files = {}) {
+    const amount = parseFloat(expenseData.amount);
+    if (isNaN(amount) || amount <= 0) {
+      throw new Error('Expense amount must be positive.');
+    }
+
+    // 1. Verify Wallet Balance
+    const wallet = await walletRepository.findByUserId(user.id);
+    const currentBalance = parseFloat(wallet.balance);
+
+    if (currentBalance < amount) {
+      throw new Error(`Insufficient wallet balance ($${currentBalance.toFixed(2)}) to cover this expense ($${amount.toFixed(2)}).`);
+    }
+
+    // 2. Upload Document Attachments
+    let receiptUrl = null;
+    let invoiceUrl = null;
+    const supportingDocs = [];
+
+    if (files.receipt && files.receipt[0]) {
+      receiptUrl = await storageService.uploadFile(files.receipt[0]);
+    }
+    if (files.invoice && files.invoice[0]) {
+      invoiceUrl = await storageService.uploadFile(files.invoice[0]);
+    }
+    if (files.supportingDocs) {
+      for (const docFile of files.supportingDocs) {
+        const docUrl = await storageService.uploadFile(docFile);
+        if (docUrl) supportingDocs.push(docUrl);
+      }
+    }
+
+    // 3. Database Transaction: Debit Wallet & Create Expense Entry
+    const t = await sequelize.transaction();
+    try {
+      const { wallet: updatedWallet, ledger } = await walletRepository.debitWallet({
+        userId: user.id,
+        amount,
+        description: `Expense: ${expenseData.title} (${expenseData.vendor})`,
+        requestId: expenseData.requestId || null,
+        performedBy: user.id,
+        dbTransaction: t,
+      });
+
+      const expense = await expenseRepository.create({
+        ...expenseData,
+        userId: user.id,
+        amount,
+        receiptUrl: receiptUrl || expenseData.receiptUrl || null,
+        invoiceUrl: invoiceUrl || expenseData.invoiceUrl || null,
+        supportingDocs,
+      }, t);
+
+      // 4. Calculate 20% Low Balance Alert Threshold
+      const creditEntries = await WalletLedger.findAll({
+        where: { walletId: updatedWallet.id, type: 'CREDIT' },
+        transaction: t,
+      });
+
+      const totalCredited = creditEntries.reduce((sum, entry) => sum + parseFloat(entry.amount), 0);
+      const newBalance = parseFloat(updatedWallet.balance);
+      const isLowBalance = totalCredited > 0 && (newBalance / totalCredited) < 0.20;
+
+      await t.commit();
+
+      if (isLowBalance) {
+        logger.warn(`⚠️ 20% Low Balance Alert triggered for User ${user.name} (${user.id}). Remaining: $${newBalance.toFixed(2)} / $${totalCredited.toFixed(2)}`);
+        await queueService.addNotificationJob('status-changed', {
+          token: `mock-token-${user.id}`,
+          title: '⚠️ Wallet Low Balance Alert',
+          body: `Your wallet balance ($${newBalance.toFixed(2)}) is below 20% of your total credited funds. Please request a new allocation.`,
+          data: { userId: user.id },
+        });
+      }
+
+      return { expense, wallet: updatedWallet, isLowBalance };
+    } catch (error) {
+      await t.rollback();
+      throw error;
+    }
+  }
+
+  async getExpenses(user, queryParams) {
+    // Staff see their own expenses, Principal and Finance can view all
+    const userIdScope = user.role === 'Staff' ? user.id : queryParams.userId || null;
+    return expenseRepository.findFiltered({
+      ...queryParams,
+      userId: userIdScope,
+    });
+  }
+
+  async getExpenseStats(userId) {
+    const { expenses } = await expenseRepository.findFiltered({ userId, limit: 1000 });
+    const wallet = await walletRepository.findByUserId(userId);
+
+    const categoryTotals = {};
+    let totalExpenseAmount = 0;
+
+    expenses.forEach((e) => {
+      const amt = parseFloat(e.amount);
+      totalExpenseAmount += amt;
+      categoryTotals[e.category] = (categoryTotals[e.category] || 0) + amt;
+    });
+
+    // Check 20% Low Balance Alert threshold
+    const creditEntries = await WalletLedger.findAll({
+      where: { walletId: wallet.id, type: 'CREDIT' },
+    });
+    const totalCredited = creditEntries.reduce((sum, entry) => sum + parseFloat(entry.amount), 0);
+    const newBalance = parseFloat(wallet.balance);
+    const isLowBalance = totalCredited > 0 && (newBalance / totalCredited) < 0.20;
+
+    return {
+      walletBalance: newBalance,
+      totalCredited,
+      totalSpent: totalExpenseAmount,
+      isLowBalance,
+      lowBalanceThresholdPercent: 20,
+      categoryChart: Object.keys(categoryTotals).map((cat) => ({
+        category: cat,
+        amount: categoryTotals[cat],
+      })),
+      recentExpenses: expenses.slice(0, 10),
+    };
+  }
+}
+
+export default new ExpenseService();
