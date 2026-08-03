@@ -37,6 +37,21 @@ const initializeDatabase = async () => {
     }
     await Wallet.findOrCreate({ where: { userId: finance.id }, defaults: { userId: finance.id, balance: 0.00 } });
 
+    // Seed default Staff user
+    const staffEmail = 'staff@pettycash.com';
+    let staff = await User.findOne({ where: { email: staffEmail } });
+    if (!staff) {
+      staff = await User.create({
+        name: 'Staff Employee',
+        email: staffEmail,
+        password: 'Staff123!',
+        role: 'Staff',
+        isVerified: true,
+      });
+      logger.info(`👤 Seeded default Staff user: ${staffEmail}`);
+    }
+    await Wallet.findOrCreate({ where: { userId: staff.id }, defaults: { userId: staff.id, balance: 250.00 } });
+
     // Seed default Categories
     const defaultCategories = [
       { name: 'Office Supplies', code: 'OFFICE_SUPPLIES', description: 'Stationery, paper, toner, and printing supplies' },

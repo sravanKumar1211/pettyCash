@@ -3,6 +3,7 @@ import expenseRepository from '../repositories/expenseRepository.js';
 import walletRepository from '../repositories/walletRepository.js';
 import storageService from './storageService.js';
 import queueService from './queueService.js';
+import cacheService from './cacheService.js';
 import logger from '../utils/logger.js';
 
 class ExpenseService {
@@ -70,6 +71,7 @@ class ExpenseService {
       const isLowBalance = totalCredited > 0 && (newBalance / totalCredited) < 0.20;
 
       await t.commit();
+      await cacheService.invalidatePattern('report:*');
 
       if (isLowBalance) {
         logger.warn(`⚠️ 20% Low Balance Alert triggered for User ${user.name} (${user.id}). Remaining: $${newBalance.toFixed(2)} / $${totalCredited.toFixed(2)}`);

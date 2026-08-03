@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
+import Drawer from '../components/Drawer.jsx';
 import {
   FiUsers,
   FiFolder,
@@ -444,68 +445,67 @@ const AdminSettings = () => {
         </div>
       )}
 
-      {/* CREATE STAFF MODAL */}
-      {showUserModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-4">Create Staff Member</h3>
-            <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Full Name</label>
-                <input
-                  type="text"
-                  placeholder="John Doe"
-                  value={newUserName}
-                  onChange={(e) => setNewUserName(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Email Address</label>
-                <input
-                  type="email"
-                  placeholder="john@pettycash.com"
-                  value={newUserEmail}
-                  onChange={(e) => setNewUserEmail(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Assign Role</label>
-                <select
-                  value={newUserRole}
-                  onChange={(e) => setNewUserRole(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
-                >
-                  <option value="Staff">Staff</option>
-                  <option value="Principal">Principal</option>
-                  <option value="Finance Head">Finance Head</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Default Password</label>
-                <input
-                  type="text"
-                  value={newUserPassword}
-                  onChange={(e) => setNewUserPassword(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
-                />
-              </div>
-              <div className="flex gap-2 justify-end pt-4">
-                <button type="button" onClick={() => setShowUserModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-xs font-bold">
-                  Cancel
-                </button>
-                <button type="submit" className="px-4 py-2 bg-primary text-white rounded-xl text-xs font-bold">
-                  Create User
-                </button>
-              </div>
-            </form>
+      {/* CREATE STAFF DRAWER */}
+      <Drawer
+        isOpen={showUserModal}
+        onClose={() => setShowUserModal(false)}
+        title="Create Staff Member"
+      >
+        <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-400 uppercase mb-1">Full Name</label>
+            <input
+              type="text"
+              placeholder="John Doe"
+              value={newUserName}
+              onChange={(e) => setNewUserName(e.target.value)}
+              required
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
+            />
           </div>
-        </div>
-      )}
+          <div>
+            <label className="block font-semibold text-slate-400 uppercase mb-1">Email Address</label>
+            <input
+              type="email"
+              placeholder="john@pettycash.com"
+              value={newUserEmail}
+              onChange={(e) => setNewUserEmail(e.target.value)}
+              required
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-400 uppercase mb-1">Assign Role</label>
+            <select
+              value={newUserRole}
+              onChange={(e) => setNewUserRole(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
+            >
+              <option value="Staff">Staff</option>
+              <option value="Principal">Principal</option>
+              <option value="Finance Head">Finance Head</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-400 uppercase mb-1">Default Password</label>
+            <input
+              type="text"
+              value={newUserPassword}
+              onChange={(e) => setNewUserPassword(e.target.value)}
+              required
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
+            />
+          </div>
+          <div className="flex gap-2 justify-end pt-4">
+            <button type="button" onClick={() => setShowUserModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 bg-primary text-white rounded-xl text-xs font-bold">
+              Create User
+            </button>
+          </div>
+        </form>
+      </Drawer>
     </div>
   );
 };

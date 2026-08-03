@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { selectCurrentUser } from '../store/slices/authSlice.js';
 import api from '../services/api.js';
+import Drawer from '../components/Drawer.jsx';
 import DocumentViewerModal from '../components/DocumentViewerModal.jsx';
 import { formatINR } from '../utils/currencyFormatter.js';
 import { normalizeAttachments } from '../utils/attachmentNormalizer.js';
@@ -368,153 +369,152 @@ const WalletDashboard = () => {
         </div>
       </div>
 
-      {/* NEW EXPENSE ENTRY MODAL WITH FILE UPLOADS */}
-      {user?.role === 'Staff' && showExpenseModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-800 mb-4">Record New Expense Entry</h3>
-            {formError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
-                <span>⚠️</span>
-                <span>{formError}</span>
+      {/* NEW EXPENSE ENTRY DRAWER WITH FILE UPLOADS */}
+      <Drawer
+        isOpen={Boolean(user?.role === 'Staff' && showExpenseModal)}
+        onClose={() => setShowExpenseModal(false)}
+        title="Record New Expense Entry"
+      >
+        {formError && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
+            <span>⚠️</span>
+            <span>{formError}</span>
+          </div>
+        )}
+        <form onSubmit={handleCreateExpense} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-500 uppercase mb-1">Expense Title</label>
+            <input
+              type="text"
+              placeholder="e.g. Printer Cartridge Replacement"
+              value={expenseTitle}
+              onChange={(e) => setExpenseTitle(e.target.value)}
+              required
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-500 uppercase mb-1">Amount ($)</label>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="0.00"
+                value={expenseAmount}
+                onChange={(e) => setExpenseAmount(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm font-bold text-red-600"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-500 uppercase mb-1">Category</label>
+              <select
+                value={expenseCategory}
+                onChange={(e) => setExpenseCategory(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm bg-white"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-500 uppercase mb-1">Vendor / Merchant</label>
+              <input
+                type="text"
+                placeholder="e.g. Staples Office Depot"
+                value={expenseVendor}
+                onChange={(e) => setExpenseVendor(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-500 uppercase mb-1">Expense Date</label>
+              <input
+                type="date"
+                value={expenseDateInput}
+                onChange={(e) => setExpenseDateInput(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
+              />
+            </div>
+          </div>
+
+          {/* File Attachment Pickers */}
+          <div className="border-t border-slate-100 pt-3 space-y-3">
+            <div>
+              <label className="block font-semibold text-slate-500 uppercase mb-1">Attach Bills (PNG, JPG, PDF - Max 10MB)</label>
+              <div className="border-2 border-dashed border-slate-200 hover:border-primary rounded-2xl p-4 text-center cursor-pointer transition relative">
+                <input
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  onChange={handleFileChange}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+                <div className="text-slate-400 space-y-1">
+                  <FiPaperclip className="mx-auto text-2xl" />
+                  <p className="font-semibold text-xs text-slate-600">Choose Files or Drag & Drop</p>
+                  <p className="text-[10px] text-slate-400">Multiple files supported</p>
+                </div>
+              </div>
+            </div>
+
+            {attachments.length > 0 && (
+              <div className="grid grid-cols-2 gap-3 mt-3">
+                {attachments.map((att, idx) => (
+                  <div key={idx} className="relative p-2 border border-slate-100 rounded-xl bg-slate-50/50 flex items-center gap-2 group">
+                    {att.previewUrl ? (
+                      <img
+                        src={att.previewUrl}
+                        alt={att.file.name}
+                        className="h-10 w-10 object-cover rounded-lg bg-white shrink-0 border border-slate-200"
+                      />
+                    ) : (
+                      <div className="h-10 w-10 bg-red-50 text-red-600 rounded-lg flex items-center justify-center text-lg shrink-0 border border-red-100">
+                        <FiFileText />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-700 text-[10px]">{att.file.name}</p>
+                      <p className="text-[9px] text-slate-400">{(att.file.size / 1024 / 1024).toFixed(2)} MB</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(idx)}
+                      className="h-5 w-5 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center hover:bg-rose-600 hover:text-white transition shadow-sm text-xs shrink-0"
+                      title="Remove file"
+                    >
+                      <FiX />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
-            <form onSubmit={handleCreateExpense} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-500 uppercase mb-1">Expense Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Printer Cartridge Replacement"
-                  value={expenseTitle}
-                  onChange={(e) => setExpenseTitle(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Amount ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={expenseAmount}
-                    onChange={(e) => setExpenseAmount(e.target.value)}
-                    required
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm font-bold text-red-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Category</label>
-                  <select
-                    value={expenseCategory}
-                    onChange={(e) => setExpenseCategory(e.target.value)}
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm bg-white"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Vendor / Merchant</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Staples Office Depot"
-                    value={expenseVendor}
-                    onChange={(e) => setExpenseVendor(e.target.value)}
-                    required
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Expense Date</label>
-                  <input
-                    type="date"
-                    value={expenseDateInput}
-                    onChange={(e) => setExpenseDateInput(e.target.value)}
-                    required
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
-                  />
-                </div>
-              </div>
-
-              {/* File Attachment Pickers */}
-              <div className="border-t border-slate-100 pt-3 space-y-3">
-                <div>
-                  <label className="block font-semibold text-slate-500 uppercase mb-1">Attach Bills (PNG, JPG, PDF - Max 10MB)</label>
-                  <div className="border-2 border-dashed border-slate-200 hover:border-primary rounded-2xl p-4 text-center cursor-pointer transition relative">
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      onChange={handleFileChange}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    />
-                    <div className="text-slate-400 space-y-1">
-                      <FiPaperclip className="mx-auto text-2xl" />
-                      <p className="font-semibold text-xs text-slate-600">Choose Files or Drag & Drop</p>
-                      <p className="text-[10px] text-slate-400">Multiple files supported</p>
-                    </div>
-                  </div>
-                </div>
-
-                {attachments.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3 mt-3">
-                    {attachments.map((att, idx) => (
-                      <div key={idx} className="relative p-2 border border-slate-100 rounded-xl bg-slate-50/50 flex items-center gap-2 group">
-                        {att.previewUrl ? (
-                          <img
-                            src={att.previewUrl}
-                            alt={att.file.name}
-                            className="h-10 w-10 object-cover rounded-lg bg-white shrink-0 border border-slate-200"
-                          />
-                        ) : (
-                          <div className="h-10 w-10 bg-red-50 text-red-600 rounded-lg flex items-center justify-center text-lg shrink-0 border border-red-100">
-                            <FiFileText />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-semibold text-slate-700 text-[10px]">{att.file.name}</p>
-                          <p className="text-[9px] text-slate-400">{(att.file.size / 1024 / 1024).toFixed(2)} MB</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveAttachment(idx)}
-                          className="h-5 w-5 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center hover:bg-rose-600 hover:text-white transition shadow-sm text-xs shrink-0"
-                          title="Remove file"
-                        >
-                          <FiX />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowExpenseModal(false)}
-                  className="px-5 py-2.5 bg-slate-100 text-slate-700 font-semibold rounded-xl text-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-primary text-white font-semibold rounded-xl text-sm shadow-md"
-                >
-                  Submit & Deduct Wallet
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+
+          <div className="flex gap-3 justify-end pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowExpenseModal(false)}
+              className="px-5 py-2.5 bg-slate-100 text-slate-700 font-semibold rounded-xl text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2.5 bg-primary text-white font-semibold rounded-xl text-sm shadow-md"
+            >
+              Submit & Deduct Wallet
+            </button>
+          </div>
+        </form>
+      </Drawer>
 
       {/* DOCUMENT PREVIEW MODAL */}
       {previewDoc && (

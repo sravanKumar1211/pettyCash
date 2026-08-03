@@ -31,7 +31,7 @@ router.post('/:id/finance-review', protect, authorize('Finance Head'), validate(
 router.post('/:id/respond-clarification', protect, authorize('Staff'), validate(respondClarificationSchema), requestController.respondClarification);
 
 // Cheque, Wallet & Expense Workflow
-router.post('/:id/issue-cheque', protect, authorize('Principal', 'Finance Head'), validate(issueChequeSchema), requestController.issueCheque);
+router.post('/:id/issue-cheque', protect, authorize('Principal'), validate(issueChequeSchema), requestController.issueCheque);
 router.post('/:id/credit-wallet', protect, authorize('Principal', 'Finance Head', 'Staff'), requestController.creditWallet);
 router.post('/:id/settle-expense', protect, authorize('Staff'), validate(settleExpenseSchema), requestController.settleExpense);
 

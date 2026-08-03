@@ -15,7 +15,7 @@ class RequestService {
         ...requestData,
         userId,
         requestedAmount,
-        approvedAmount: requestedAmount,
+        approvedAmount: null,
         priority: requestData.priority || 'Medium',
         difference: 0.00,
         status: REQUEST_STATUS.SUBMITTED,
@@ -28,7 +28,7 @@ class RequestService {
         actionBy: userId,
         actionRole: 'Staff',
         comment: 'Initial cash request submission.',
-        approvedAmount: requestedAmount,
+        approvedAmount: null,
         newValue: {
           title: request.title,
           description: request.description,
@@ -39,9 +39,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return request;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -121,6 +122,7 @@ class RequestService {
         title: request.title,
         description: request.description,
         requestedAmount: request.requestedAmount,
+        principalRecommendedAmount: request.principalRecommendedAmount,
         priority: request.priority,
         principalComment: request.principalComment,
       };
@@ -136,9 +138,9 @@ class RequestService {
         fieldChanges.push('Description');
         changeSummaries.push(`Description: "${request.description}" → "${editData.description}"`);
       }
-      if (editData.requestedAmount && parseFloat(editData.requestedAmount) !== parseFloat(request.requestedAmount)) {
-        fieldChanges.push('Requested Amount');
-        changeSummaries.push(`Requested Amount: ₹${parseFloat(request.requestedAmount).toLocaleString('en-IN')} → ₹${parseFloat(editData.requestedAmount).toLocaleString('en-IN')}`);
+      if (editData.requestedAmount && parseFloat(editData.requestedAmount) !== parseFloat(request.principalRecommendedAmount || request.requestedAmount)) {
+        fieldChanges.push('Principal Recommended Amount');
+        changeSummaries.push(`Principal Recommended Amount: ₹${parseFloat(request.principalRecommendedAmount || request.requestedAmount).toLocaleString('en-IN')} → ₹${parseFloat(editData.requestedAmount).toLocaleString('en-IN')}`);
       }
       if (editData.priority && editData.priority !== request.priority) {
         fieldChanges.push('Priority');
@@ -149,17 +151,17 @@ class RequestService {
         changeSummaries.push(`Remarks: "${request.principalComment || 'None'}" → "${editData.comment}"`);
       }
 
-      const newRequestedAmount = editData.requestedAmount ? parseFloat(editData.requestedAmount) : parseFloat(request.requestedAmount);
+      const newRecommendedAmount = editData.requestedAmount ? parseFloat(editData.requestedAmount) : request.principalRecommendedAmount;
 
-      // Keep current status (SUBMITTED / EXPIRED_RETURNED) - DO NOT APPROVE
+      // Keep original requestedAmount UNMUTATED
       const updateData = {
         title: editData.title || request.title,
         description: editData.description || request.description,
-        requestedAmount: newRequestedAmount,
-        approvedAmount: newRequestedAmount,
+        principalRecommendedAmount: newRecommendedAmount,
         priority: editData.priority || request.priority,
         principalId: principalUser.id,
         principalComment: editData.comment || request.principalComment,
+        principalActionDate: new Date(),
       };
 
       const updated = await request.update(updateData, { transaction: t });
@@ -168,6 +170,7 @@ class RequestService {
         title: updated.title,
         description: updated.description,
         requestedAmount: updated.requestedAmount,
+        principalRecommendedAmount: updated.principalRecommendedAmount,
         priority: updated.priority,
         principalComment: updated.principalComment,
       };
@@ -179,7 +182,7 @@ class RequestService {
         actionBy: principalUser.id,
         actionRole: 'Principal',
         comment: editData.comment ? `Principal Edit: ${editData.comment}` : `Principal modified fields: ${fieldChanges.join(', ')}`,
-        approvedAmount: newRequestedAmount,
+        approvedAmount: null,
         oldValue,
         newValue,
         ipAddress,
@@ -198,6 +201,7 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -208,7 +212,7 @@ class RequestService {
 
       return updated;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -226,13 +230,14 @@ class RequestService {
     const t = await sequelize.transaction();
     try {
       const oldValue = { status: request.status, approvedAmount: request.approvedAmount, principalComment: request.principalComment };
-      const finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.requestedAmount);
+      const finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.principalRecommendedAmount || request.requestedAmount);
 
       const updateData = {
         status,
         principalId: principalUser.id,
         principalComment: comment || null,
         principalActionDate: new Date(),
+        principalRecommendedAmount: request.principalRecommendedAmount || (approvedAmount ? parseFloat(approvedAmount) : null),
         approvedAmount: finalAmount,
       };
 
@@ -289,6 +294,7 @@ class RequestService {
       }
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -299,7 +305,7 @@ class RequestService {
 
       return updated;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -353,9 +359,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return updated;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -374,7 +381,7 @@ class RequestService {
     try {
       const oldValue = { status: request.status, approvedAmount: request.approvedAmount, difference: request.difference, financeComment: request.financeComment };
       const requestedAmt = parseFloat(request.requestedAmount);
-      let finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.approvedAmount || request.requestedAmount);
+      let finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.approvedAmount || request.principalRecommendedAmount || request.requestedAmount);
 
       let targetStatus = status;
       if (status === REQUEST_STATUS.APPROVED_FINANCE && finalAmount < requestedAmt) {
@@ -449,6 +456,7 @@ class RequestService {
       }
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -459,7 +467,7 @@ class RequestService {
 
       return updated;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -498,9 +506,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return updated;
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -598,9 +607,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return { request: updated, cheque, wallet, ledger };
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -659,9 +669,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return { request: updated, wallet, ledger };
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }
@@ -709,9 +720,10 @@ class RequestService {
       }, { transaction: t });
 
       await t.commit();
+      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
       return { request: updated, wallet, ledger };
     } catch (error) {
-      await t.rollback();
+      if (t && !t.finished) await t.rollback();
       throw error;
     }
   }

@@ -73,6 +73,10 @@ const PettyCashRequest = sequelize.define('PettyCashRequest', {
     type: DataTypes.UUID,
     allowNull: true,
   },
+  principalRecommendedAmount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+  },
   principalComment: {
     type: DataTypes.TEXT,
     allowNull: true,

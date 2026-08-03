@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { selectCurrentUser } from '../store/slices/authSlice.js';
 import { setWalletData } from '../store/slices/walletSlice.js';
 import api from '../services/api.js';
+import Drawer from '../components/Drawer.jsx';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -161,7 +162,7 @@ const Dashboard = () => {
   const openFinanceEditModal = (r) => {
     setSelectedRequest(r);
     setFinanceEditForm({
-      approvedAmount: r.approvedAmount || r.requestedAmount,
+      approvedAmount: r.approvedAmount || r.principalRecommendedAmount || r.requestedAmount,
       comment: r.financeComment || '',
     });
     setReviewError('');
@@ -171,7 +172,7 @@ const Dashboard = () => {
   const openFinanceApproveModal = (r) => {
     setSelectedRequest(r);
     setFinanceApproveForm({
-      approvedAmount: r.approvedAmount || r.requestedAmount,
+      approvedAmount: r.approvedAmount || r.principalRecommendedAmount || r.requestedAmount,
       comment: r.financeComment || '',
     });
     setReviewError('');
@@ -508,7 +509,9 @@ const Dashboard = () => {
                         </td>
                         <td className="py-3.5 font-medium text-slate-700 dark:text-slate-200">{formatINR(r.requestedAmount)}</td>
                         <td className="py-3.5 font-semibold text-emerald-600">
-                          {r.approvedAmount ? formatINR(r.approvedAmount) : '-'}
+                          {['CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE'].includes(r.status) && r.approvedAmount != null
+                            ? formatINR(r.approvedAmount)
+                            : '—'}
                         </td>
                         <td className="py-3.5">
                           <span
@@ -638,11 +641,14 @@ const Dashboard = () => {
 
       </div>
 
-      {/* PRINCIPAL EDIT MODAL */}
-      {showPrincipalEditModal && selectedRequest && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Principal Edit Request</h3>
+      {/* PRINCIPAL EDIT DRAWER */}
+      <Drawer
+        isOpen={Boolean(showPrincipalEditModal && selectedRequest)}
+        onClose={() => setShowPrincipalEditModal(false)}
+        title="Principal Edit Request"
+      >
+        {selectedRequest && (
+          <>
             <p className="text-xs text-slate-400 mb-4">Editing request by Staff ({selectedRequest.requester?.name}) - Request remains in Pending Principal Approval.</p>
 
             {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
@@ -708,7 +714,7 @@ const Dashboard = () => {
               </div>
 
               <div className="flex gap-3 justify-end pt-3">
-                <button type="button" onClick={() => setShowPrincipalEditModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                <button type="button" onClick={() => setShowPrincipalEditModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold">
@@ -716,24 +722,33 @@ const Dashboard = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Drawer>
 
-      {/* FINANCE EDIT MODAL */}
-      {showFinanceEditModal && selectedRequest && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Finance Edit Approved Amount</h3>
+      {/* FINANCE EDIT DRAWER */}
+      <Drawer
+        isOpen={Boolean(showFinanceEditModal && selectedRequest)}
+        onClose={() => setShowFinanceEditModal(false)}
+        title="Finance Edit Approved Amount"
+      >
+        {selectedRequest && (
+          <>
             <p className="text-xs text-slate-400 mb-4">Finance can edit approval amount and remarks only.</p>
 
             {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
 
             <form onSubmit={handleFinanceEditSubmit} className="space-y-4">
-              <div className="p-3 bg-slate-50 dark:bg-slate-700 rounded-xl text-xs space-y-1">
-                <p><strong className="text-slate-500 uppercase">Purpose:</strong> {selectedRequest.title}</p>
-                <p><strong className="text-slate-500 uppercase">Description:</strong> {selectedRequest.description}</p>
-                <p><strong className="text-slate-500 uppercase">Requested Amount:</strong> {formatINR(selectedRequest.requestedAmount)}</p>
+              <div className="p-3 bg-slate-50 dark:bg-slate-700/60 rounded-xl text-xs space-y-1.5 border border-slate-100 dark:border-slate-600">
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Purpose:</strong> {selectedRequest.title}</p>
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Description:</strong> {selectedRequest.description}</p>
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Original Requested Amount:</strong> {formatINR(selectedRequest.requestedAmount)}</p>
+                {selectedRequest.principalRecommendedAmount != null && (
+                  <p><strong className="text-amber-600 dark:text-amber-400 uppercase">Principal Recommended Amount:</strong> {formatINR(selectedRequest.principalRecommendedAmount)}</p>
+                )}
+                {selectedRequest.approvedAmount != null && (
+                  <p><strong className="text-emerald-600 dark:text-emerald-400 uppercase">Current Approved Amount:</strong> {formatINR(selectedRequest.approvedAmount)}</p>
+                )}
               </div>
 
               <div>
@@ -749,7 +764,7 @@ const Dashboard = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Finance Remarks</label>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Finance Note / Remarks</label>
                 <input
                   type="text"
                   placeholder="Reason for modifying amount..."
@@ -760,7 +775,7 @@ const Dashboard = () => {
               </div>
 
               <div className="flex gap-3 justify-end pt-3">
-                <button type="button" onClick={() => setShowFinanceEditModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                <button type="button" onClick={() => setShowFinanceEditModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold">
@@ -768,11 +783,11 @@ const Dashboard = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Drawer>
 
-      {/* FINANCE APPROVAL MODAL */}
+      {/* FINANCE APPROVAL MODAL (Kept as modal since only 7 specified features convert to Drawer) */}
       {showFinanceApproveModal && selectedRequest && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
@@ -784,15 +799,22 @@ const Dashboard = () => {
             <form onSubmit={handleFinanceApproveSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-700 rounded-xl text-xs">
                 <div>
-                  <span className="text-slate-400 font-semibold uppercase">Requested</span>
+                  <span className="text-slate-400 font-semibold uppercase">Requested Amount</span>
                   <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{formatINR(selectedRequest.requestedAmount)}</p>
                 </div>
-                <div>
-                  <span className="text-slate-400 font-semibold uppercase">Difference</span>
-                  <p className="text-sm font-bold text-rose-600 mt-0.5">
-                    {formatINR(Math.max(0, parseFloat(selectedRequest.requestedAmount) - (parseFloat(financeApproveForm.approvedAmount) || 0)))}
-                  </p>
-                </div>
+                {selectedRequest.principalRecommendedAmount != null ? (
+                  <div>
+                    <span className="text-amber-600 dark:text-amber-400 font-semibold uppercase">Principal Rec.</span>
+                    <p className="text-sm font-bold text-amber-700 dark:text-amber-300 mt-0.5">{formatINR(selectedRequest.principalRecommendedAmount)}</p>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="text-slate-400 font-semibold uppercase">Difference</span>
+                    <p className="text-sm font-bold text-rose-600 mt-0.5">
+                      {formatINR(Math.max(0, parseFloat(selectedRequest.requestedAmount) - (parseFloat(financeApproveForm.approvedAmount) || 0)))}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -820,7 +842,7 @@ const Dashboard = () => {
               </div>
 
               <div className="flex gap-3 justify-end pt-3">
-                <button type="button" onClick={() => setShowFinanceApproveModal(false)} className="px-4 py-2 bg-slate-100 rounded-xl text-sm font-semibold">
+                <button type="button" onClick={() => setShowFinanceApproveModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold">
@@ -832,11 +854,14 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* CHEQUE ISSUANCE MODAL */}
-      {showChequeModal && selectedRequest && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-2">Issue Cheque</h3>
+      {/* CHEQUE ISSUANCE DRAWER */}
+      <Drawer
+        isOpen={Boolean(showChequeModal && selectedRequest)}
+        onClose={() => setShowChequeModal(false)}
+        title="Issue Cheque"
+      >
+        {selectedRequest && (
+          <>
             <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
             <form onSubmit={chequeSubmit(handleIssueChequeSubmit)} className="space-y-4">
               <div>
@@ -868,7 +893,7 @@ const Dashboard = () => {
                   step="0.01"
                   defaultValue={selectedRequest.approvedAmount || selectedRequest.requestedAmount}
                   {...chequeReg('amount')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 text-sm font-bold text-emerald-600"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-emerald-600"
                 />
                 {chequeErrors.amount && <p className="text-xs text-red-500 mt-1">{chequeErrors.amount.message}</p>}
               </div>
@@ -879,12 +904,12 @@ const Dashboard = () => {
                   type="text"
                   placeholder="Cheque issuance remarks..."
                   {...chequeReg('remarks')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 text-sm"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
                 />
               </div>
 
               <div className="flex gap-3 justify-end pt-4">
-                <button type="button" onClick={() => setShowChequeModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 rounded-xl text-sm font-semibold">
+                <button type="button" onClick={() => setShowChequeModal(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-semibold">
@@ -892,116 +917,122 @@ const Dashboard = () => {
                 </button>
               </div>
             </form>
+          </>
+        )}
+      </Drawer>
+
+      {/* REQUEST CREATION DRAWER */}
+      <Drawer
+        isOpen={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        title="Request Petty Cash"
+      >
+        <form onSubmit={requestSubmit(handleCreateRequest)} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Title / Purpose</label>
+            <input
+              type="text"
+              placeholder="e.g. Office Supplies & Printing"
+              {...requestReg('title')}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+            />
+            {requestErrors.title && <p className="text-xs text-red-500 mt-1">{requestErrors.title.message}</p>}
           </div>
-        </div>
-      )}
 
-      {/* REQUEST CREATION MODAL */}
-      {showRequestModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-lg rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-4">Request Petty Cash</h3>
-            <form onSubmit={requestSubmit(handleCreateRequest)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Title / Purpose</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Office Supplies & Printing"
-                  {...requestReg('title')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                />
-                {requestErrors.title && <p className="text-xs text-red-500 mt-1">{requestErrors.title.message}</p>}
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount (₹)</label>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="0.00"
+                {...requestReg('amount')}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+              />
+              {requestErrors.amount && <p className="text-xs text-red-500 mt-1">{requestErrors.amount.message}</p>}
+            </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    {...requestReg('amount')}
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                  />
-                  {requestErrors.amount && <p className="text-xs text-red-500 mt-1">{requestErrors.amount.message}</p>}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority</label>
-                  <select
-                    {...requestReg('priority')}
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                  >
-                    <option value="Low">Low</option>
-                    <option value="Medium">Medium</option>
-                    <option value="High">High</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Category</label>
-                <select
-                  {...requestReg('category')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                >
-                  <option value="">Select Category</option>
-                  <option value="Office Supplies">Office Supplies</option>
-                  <option value="Travel & Transport">Travel & Transport</option>
-                  <option value="Meals & Food">Meals & Food</option>
-                  <option value="Maintenance">Maintenance</option>
-                  <option value="Utilities">Utilities</option>
-                  <option value="Others">Others</option>
-                </select>
-                {requestErrors.category && <p className="text-xs text-red-500 mt-1">{requestErrors.category.message}</p>}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description / Purpose</label>
-                <textarea
-                  rows="3"
-                  placeholder="Provide detailed justification..."
-                  {...requestReg('description')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
-                ></textarea>
-                {requestErrors.description && <p className="text-xs text-red-500 mt-1">{requestErrors.description.message}</p>}
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowRequestModal(false)}
-                  className="px-5 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold rounded-xl text-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-primary text-white font-semibold rounded-xl text-sm"
-                >
-                  Submit Request
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority</label>
+              <select
+                {...requestReg('priority')}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+              >
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+              </select>
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* DETAIL & AUDIT TIMELINE MODAL */}
-      {selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-2xl rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative max-h-[90vh] overflow-y-auto">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">{selectedRequest.title}</h3>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Category</label>
+            <select
+              {...requestReg('category')}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+            >
+              <option value="">Select Category</option>
+              <option value="Office Supplies">Office Supplies</option>
+              <option value="Travel & Transport">Travel & Transport</option>
+              <option value="Meals & Food">Meals & Food</option>
+              <option value="Maintenance">Maintenance</option>
+              <option value="Utilities">Utilities</option>
+              <option value="Others">Others</option>
+            </select>
+            {requestErrors.category && <p className="text-xs text-red-500 mt-1">{requestErrors.category.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description / Purpose</label>
+            <textarea
+              rows="3"
+              placeholder="Provide detailed justification..."
+              {...requestReg('description')}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white focus:outline-none focus:border-primary text-sm"
+            ></textarea>
+            {requestErrors.description && <p className="text-xs text-red-500 mt-1">{requestErrors.description.message}</p>}
+          </div>
+
+          <div className="flex gap-3 justify-end pt-4">
+            <button
+              type="button"
+              onClick={() => setShowRequestModal(false)}
+              className="px-5 py-2.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold rounded-xl text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2.5 bg-primary text-white font-semibold rounded-xl text-sm"
+            >
+              Submit Request
+            </button>
+          </div>
+        </form>
+      </Drawer>
+
+      {/* REQUEST DETAILS DRAWER */}
+      <Drawer
+        isOpen={Boolean(selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal)}
+        onClose={() => setSelectedRequest(null)}
+        title={selectedRequest?.title || 'Request Details'}
+      >
+        {selectedRequest && (
+          <>
             <p className="text-xs text-slate-400 mb-4">Status: <strong className="text-primary">{selectedRequest.status}</strong></p>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 bg-slate-50 dark:bg-slate-700/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 text-xs">
+            <div className="grid grid-cols-2 gap-3 mb-6 bg-slate-50 dark:bg-slate-700/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 text-xs">
               <div>
-                <span className="text-slate-400 font-semibold uppercase">Requested</span>
+                <span className="text-slate-400 font-semibold uppercase">Requested Amount</span>
                 <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{formatINR(selectedRequest.requestedAmount)}</p>
               </div>
               <div>
-                <span className="text-slate-400 font-semibold uppercase">Approved</span>
-                <p className="text-sm font-bold text-emerald-600 mt-0.5">{formatINR(selectedRequest.approvedAmount || selectedRequest.requestedAmount)}</p>
+                <span className="text-slate-400 font-semibold uppercase">Approved Amount</span>
+                <p className="text-sm font-bold text-emerald-600 mt-0.5">
+                  {['CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE'].includes(selectedRequest.status) && selectedRequest.approvedAmount != null
+                    ? formatINR(selectedRequest.approvedAmount)
+                    : '—'}
+                </p>
               </div>
               <div>
                 <span className="text-slate-400 font-semibold uppercase">Difference</span>
@@ -1012,6 +1043,28 @@ const Dashboard = () => {
                 <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{selectedRequest.category}</p>
               </div>
             </div>
+
+            {/* PRINCIPAL RECOMMENDATION DETAILS */}
+            {(selectedRequest.principalRecommendedAmount != null || selectedRequest.principalComment) && (
+              <div className="mb-6 bg-amber-50/70 dark:bg-amber-900/20 p-4 rounded-2xl border border-amber-200/70 dark:border-amber-700/50 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Principal Recommended Amount</span>
+                  <span className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+                    {selectedRequest.principalRecommendedAmount != null ? formatINR(selectedRequest.principalRecommendedAmount) : '—'}
+                  </span>
+                </div>
+                {selectedRequest.principalComment && (
+                  <p className="text-slate-700 dark:text-slate-300 text-xs">
+                    <strong>Principal Remarks:</strong> "{selectedRequest.principalComment}"
+                  </p>
+                )}
+                {selectedRequest.principalActionDate && (
+                  <p className="text-[11px] text-slate-400 text-right">
+                    Edited On: {new Date(selectedRequest.principalActionDate).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* AUDIT TRAIL TIMELINE */}
             <div className="mb-6">
@@ -1036,9 +1089,9 @@ const Dashboard = () => {
                 Close
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Drawer>
     </div>
   );
 };
