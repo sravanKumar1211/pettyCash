@@ -4,6 +4,7 @@ import env from '../config/env.js';
 import userRepository from '../repositories/userRepository.js';
 import refreshTokenRepository from '../repositories/refreshTokenRepository.js';
 import queueService from './queueService.js';
+import { UserFcmToken } from '../models/index.js';
 
 class AuthService {
   async register(userData) {
@@ -67,8 +68,13 @@ class AuthService {
     return { user, accessToken, refreshToken };
   }
 
-  async logout(token) {
-    await refreshTokenRepository.revokeToken(token);
+  async logout(token, fcmToken = null) {
+    if (token) {
+      await refreshTokenRepository.revokeToken(token);
+    }
+    if (fcmToken) {
+      await UserFcmToken.destroy({ where: { fcmToken } });
+    }
   }
 
   async refresh(token) {

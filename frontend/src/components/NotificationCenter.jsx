@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
+import { onForegroundMessage } from '../firebase/firebase';
 import {
   FiBell,
   FiX,
@@ -9,7 +10,7 @@ import {
   FiChevronRight,
   FiClock,
   FiInfo,
-  FiAlertCircle,
+  FiTrash2,
 } from 'react-icons/fi';
 
 const NotificationCenter = ({ isOpen, onClose }) => {
@@ -48,6 +49,13 @@ const NotificationCenter = ({ isOpen, onClose }) => {
     }
   }, [isOpen, search, unreadOnly, page]);
 
+  useEffect(() => {
+    const unsubscribe = onForegroundMessage((payload) => {
+      fetchNotifications();
+    });
+    return () => unsubscribe();
+  }, []);
+
   const handleMarkRead = async (id) => {
     try {
       await api.put(`/notifications/${id}/read`);
@@ -63,6 +71,15 @@ const NotificationCenter = ({ isOpen, onClose }) => {
       fetchNotifications();
     } catch (err) {
       console.error('Failed to mark all as read:', err);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      await api.delete(`/notifications/${id}`);
+      fetchNotifications();
+    } catch (err) {
+      console.error('Failed to delete notification:', err);
     }
   };
 
@@ -151,15 +168,24 @@ const NotificationCenter = ({ isOpen, onClose }) => {
               notifications.map((item) => (
                 <div
                   key={item.id}
-                  className={`p-4 rounded-2xl border transition relative ${
+                  className={`p-4 rounded-2xl border transition relative group ${
                     !item.isRead ? 'bg-primary-10/20 border-primary/20' : 'bg-slate-50/70 border-slate-100'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-1">
                     <span className="font-bold text-slate-800 text-xs">{item.title}</span>
-                    <span className="text-[10px] text-slate-400 shrink-0 flex items-center gap-1">
-                      <FiClock /> {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                        <FiClock /> {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <button
+                        onClick={() => handleDelete(item.id)}
+                        className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition"
+                        title="Delete notification"
+                      >
+                        <FiTrash2 className="text-xs" />
+                      </button>
+                    </div>
                   </div>
                   <p className="text-xs text-slate-600 mb-2">{item.message}</p>
 

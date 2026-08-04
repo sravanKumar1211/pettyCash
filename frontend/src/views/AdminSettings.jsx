@@ -37,6 +37,8 @@ const AdminSettings = () => {
   const [holidays, setHolidays] = useState([]);
   const [newHolidayTitle, setNewHolidayTitle] = useState('');
   const [newHolidayDate, setNewHolidayDate] = useState('');
+  const [calYear, setCalYear] = useState(new Date().getFullYear());
+  const [calMonth, setCalMonth] = useState(new Date().getMonth());
 
   // Settings State
   const [settings, setSettings] = useState([]);
@@ -365,56 +367,144 @@ const AdminSettings = () => {
       )}
 
       {/* TAB 3: HOLIDAY CALENDAR */}
-      {activeTab === 'holidays' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
-            <h3 className="font-bold text-slate-800 dark:text-white text-sm">Add Company Holiday</h3>
-            <form onSubmit={handleCreateHoliday} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Holiday Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Independence Day"
-                  value={newHolidayTitle}
-                  onChange={(e) => setNewHolidayTitle(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-400 uppercase mb-1">Holiday Date</label>
-                <input
-                  type="date"
-                  value={newHolidayDate}
-                  onChange={(e) => setNewHolidayDate(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl"
-                />
-              </div>
-              <button type="submit" className="w-full py-2.5 bg-primary text-white font-bold rounded-xl shadow-md">
-                Add Holiday Date
-              </button>
-            </form>
-          </div>
+      {activeTab === 'holidays' && (() => {
+        const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        
+        const isSunday = (y, m, d) => {
+          return new Date(y, m, d).getDay() === 0;
+        };
 
-          <div className="md:col-span-2 bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-            <h3 className="font-bold text-slate-800 dark:text-white text-sm mb-4">Company Holiday Calendar (Ignored during 4-day expiry)</h3>
-            <div className="space-y-2">
-              {holidays.map((h) => (
-                <div key={h.id} className="p-3 bg-slate-50 dark:bg-slate-700/50 border border-slate-100 dark:border-slate-700 rounded-xl flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-bold text-slate-800 dark:text-white">{h.title}</span>
-                    <span className="ml-3 font-semibold text-primary dark:text-secondary">{h.holidayDate}</span>
-                  </div>
-                  <button onClick={() => handleDeleteHoliday(h.id)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg">
-                    <FiTrash2 />
-                  </button>
-                </div>
-              ))}
+        const getDateStr = (y, m, d) => {
+          return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        };
+
+        const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
+        const startDay = new Date(calYear, calMonth, 1).getDay();
+
+        const prevMonth = () => {
+          if (calMonth === 0) {
+            setCalMonth(11);
+            setCalYear(y => y - 1);
+          } else {
+            setCalMonth(m => m - 1);
+          }
+        };
+
+        const nextMonth = () => {
+          if (calMonth === 11) {
+            setCalMonth(0);
+            setCalYear(y => y + 1);
+          } else {
+            setCalMonth(m => m + 1);
+          }
+        };
+
+        const handleDayClick = async (day) => {
+          const dateStr = getDateStr(calYear, calMonth, day);
+          if (isSunday(calYear, calMonth, day)) {
+            return;
+          }
+
+          const existing = holidays.find(h => h.holidayDate === dateStr);
+          if (existing) {
+            if (window.confirm(`Delete holiday "${existing.title}" on ${dateStr}?`)) {
+              await handleDeleteHoliday(existing.id);
+            }
+          } else {
+            const title = prompt(`Enter title for custom holiday on ${dateStr}:`);
+            if (title && title.trim()) {
+              try {
+                await api.post('/admin/holidays', {
+                  title: title.trim(),
+                  holidayDate: dateStr,
+                });
+                fetchHolidays();
+              } catch (err) {
+                alert(err.response?.data?.message || 'Failed to create holiday.');
+              }
+            }
+          }
+        };
+
+        const cells = [];
+        for (let i = 0; i < startDay; i++) {
+          cells.push(<div key={`empty-${i}`} className="h-16 border border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30"></div>);
+        }
+        for (let d = 1; d <= totalDays; d++) {
+          const dateStr = getDateStr(calYear, calMonth, d);
+          const sun = isSunday(calYear, calMonth, d);
+          const cust = holidays.find(h => h.holidayDate === dateStr);
+          
+          cells.push(
+            <div
+              key={`day-${d}`}
+              onClick={() => handleDayClick(d)}
+              className={`h-16 border border-slate-100 dark:border-slate-700 p-1.5 flex flex-col justify-between cursor-pointer transition relative group select-none ${
+                sun 
+                  ? 'bg-rose-50/40 dark:bg-rose-950/20 cursor-not-allowed' 
+                  : cust 
+                    ? 'bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 border-amber-200 dark:border-amber-800' 
+                    : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              <span className={`text-[11px] font-bold ${sun ? 'text-rose-500' : cust ? 'text-amber-800 dark:text-amber-300' : 'text-slate-600 dark:text-slate-300'}`}>
+                {d}
+              </span>
+              {sun && (
+                <span className="text-[9px] font-bold text-rose-600 bg-rose-100 dark:bg-rose-950/50 px-1 py-0.5 rounded leading-none">
+                  Sunday
+                </span>
+              )}
+              {cust && (
+                <span className="text-[9px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/50 px-1 py-0.5 rounded truncate max-w-full leading-none" title={cust.title}>
+                  {cust.title}
+                </span>
+              )}
+              {!sun && !cust && (
+                <span className="text-[8px] font-semibold text-slate-400 opacity-0 group-hover:opacity-100 leading-none">
+                  + Add Holiday
+                </span>
+              )}
+            </div>
+          );
+        }
+
+        return (
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-4 gap-3">
+              <div>
+                <h3 className="font-extrabold text-slate-800 dark:text-white text-base">Monthly Holiday Calendar</h3>
+                <p className="text-xs text-slate-400">Click weekdays to toggle custom holidays. Sundays are automatic holidays.</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button onClick={prevMonth} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs transition">
+                  &larr; Prev
+                </button>
+                <span className="font-bold text-slate-800 dark:text-white text-sm w-36 text-center">
+                  {monthNames[calMonth]} {calYear}
+                </span>
+                <button onClick={nextMonth} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs transition">
+                  Next &rarr;
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 text-center text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+              <div className="py-2 text-rose-500">Sun</div>
+              <div className="py-2">Mon</div>
+              <div className="py-2">Tue</div>
+              <div className="py-2">Wed</div>
+              <div className="py-2">Thu</div>
+              <div className="py-2">Fri</div>
+              <div className="py-2">Sat</div>
+            </div>
+
+            <div className="grid grid-cols-7 border-t border-l border-slate-100 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
+              {cells}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 4: SYSTEM SETTINGS */}
       {activeTab === 'settings' && (

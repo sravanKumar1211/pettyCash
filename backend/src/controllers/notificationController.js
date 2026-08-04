@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { Notification } from '../models/index.js';
+import { Notification, UserFcmToken } from '../models/index.js';
 import ApiResponse from '../utils/apiResponse.js';
 
 class NotificationController {
@@ -75,6 +75,70 @@ class NotificationController {
       );
 
       return ApiResponse.success(res, 'All notifications marked as read.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteNotification(req, res, next) {
+    try {
+      const notification = await Notification.findOne({
+        where: { id: req.params.id, userId: req.user.id },
+      });
+
+      if (!notification) {
+        return ApiResponse.error(res, 'Notification not found', null, 404);
+      }
+
+      await notification.destroy();
+      return ApiResponse.success(res, 'Notification deleted successfully.');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async registerFcmToken(req, res, next) {
+    try {
+      const { fcmToken, deviceName, browser, platform } = req.body;
+      if (!fcmToken) {
+        return ApiResponse.error(res, 'FCM token is required', null, 400);
+      }
+
+      const existing = await UserFcmToken.findOne({ where: { fcmToken } });
+      if (existing) {
+        await existing.update({
+          userId: req.user.id,
+          deviceName: deviceName || existing.deviceName,
+          browser: browser || existing.browser,
+          platform: platform || existing.platform,
+          isActive: true,
+        });
+        return ApiResponse.success(res, 'FCM token updated successfully.', existing);
+      } else {
+        const newToken = await UserFcmToken.create({
+          userId: req.user.id,
+          fcmToken,
+          deviceName: deviceName || 'Web Browser',
+          browser: browser || 'Browser',
+          platform: platform || 'Web',
+          isActive: true,
+        });
+        return ApiResponse.success(res, 'FCM token registered successfully.', newToken, 201);
+      }
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deactivateFcmToken(req, res, next) {
+    try {
+      const { fcmToken } = req.body;
+      if (fcmToken) {
+        await UserFcmToken.destroy({ where: { fcmToken } });
+      } else {
+        await UserFcmToken.destroy({ where: { userId: req.user.id } });
+      }
+      return ApiResponse.success(res, 'FCM token deactivated/removed.');
     } catch (error) {
       next(error);
     }

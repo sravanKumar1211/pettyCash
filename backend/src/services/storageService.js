@@ -19,68 +19,32 @@ class StorageService {
   constructor() {
     this.useR2 = false;
     this.s3Client = null;
-
-    if (
-      process.env.R2_ACCOUNT_ID &&
-      process.env.R2_ACCESS_KEY_ID &&
-      process.env.R2_SECRET_ACCESS_KEY &&
-      process.env.R2_BUCKET_NAME
-    ) {
-      try {
-        const endpoint = `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
-        this.s3Client = new S3Client({
-          region: 'auto',
-          endpoint,
-          credentials: {
-            accessKeyId: process.env.R2_ACCESS_KEY_ID,
-            secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-          },
-        });
-        this.useR2 = true;
-        this.bucketName = process.env.R2_BUCKET_NAME;
-        this.publicDomain = process.env.R2_PUBLIC_DOMAIN || endpoint;
-        logger.info('☁️ Cloudflare R2 S3 storage client initialized successfully.');
-      } catch (err) {
-        logger.error('❌ Failed to initialize Cloudflare R2 client:', err);
-      }
-    } else {
-      logger.warn('⚠️ Cloudflare R2 credentials not configured. Running storage in local disk mode.');
-    }
+    logger.info('💾 Storage Service initialized in local disk mode.');
   }
 
-  async uploadFile(file) {
+  async uploadFile(file, folder = 'expenses') {
     if (!file) return null;
 
     const fileExtension = path.extname(file.originalname);
     const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}${fileExtension}`;
 
-    if (this.useR2) {
-      try {
-        const command = new PutObjectCommand({
-          Bucket: this.bucketName,
-          Key: filename,
-          Body: file.buffer,
-          ContentType: file.mimetype,
-        });
-
-        await this.s3Client.send(command);
-        const publicUrl = `${this.publicDomain}/${filename}`;
-        logger.info(`☁️ Uploaded file to Cloudflare R2: ${publicUrl}`);
-        return publicUrl;
-      } catch (error) {
-        logger.error('❌ Error uploading to Cloudflare R2, falling back to disk:', error);
-      }
+    // Ensure the organized folder directory exists: uploads/expenses, uploads/receipts, uploads/profiles
+    const destFolder = path.join(uploadsDir, folder);
+    if (!fs.existsSync(destFolder)) {
+      fs.mkdirSync(destFolder, { recursive: true });
     }
 
-    // Fallback to local disk
-    const destPath = path.join(uploadsDir, filename);
+    const destPath = path.join(destFolder, filename);
     if (file.buffer) {
       fs.writeFileSync(destPath, file.buffer);
     } else if (file.path) {
       fs.copyFileSync(file.path, destPath);
     }
-    logger.info(`💾 Saved file to local storage: /uploads/${filename}`);
-    return `/uploads/${filename}`;
+    logger.info(`💾 Saved file to local storage: /uploads/${folder}/${filename}`);
+    
+    // Return the proper server base URL so the frontend accesses http://server/uploads/...
+    const port = env.PORT || 5000;
+    return `http://localhost:${port}/uploads/${folder}/${filename}`;
   }
 }
 

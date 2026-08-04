@@ -1,72 +1,64 @@
 import React from 'react';
-import { FiX, FiDownload, FiExternalLink, FiFileText } from 'react-icons/fi';
+import { FiDownload, FiExternalLink } from 'react-icons/fi';
+import Drawer from './Drawer';
 
 const DocumentViewerModal = ({ documentUrl, documentName = 'Attachment Document', onClose }) => {
-  if (!documentUrl) return null;
-
-  const isPdf = documentUrl.toLowerCase().endsWith('.pdf') || documentUrl.includes('.pdf?');
+  const isOpen = Boolean(documentUrl);
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
-      <div className="bg-white w-full max-w-4xl h-[85vh] rounded-3xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden relative">
-        {/* Modal Header */}
-        <div className="p-4 px-6 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-primary-10 text-primary rounded-xl">
-              <FiFileText className="text-xl" />
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-800 text-sm truncate max-w-md">{documentName}</h3>
-              <p className="text-[11px] text-slate-400 truncate max-w-md">{documentUrl}</p>
-            </div>
+    <Drawer isOpen={isOpen} onClose={onClose} title={documentName}>
+      {documentUrl && (
+        <div className="flex flex-col h-full space-y-4">
+          {/* URL details */}
+          <div className="text-xs text-slate-400 truncate bg-slate-50 dark:bg-slate-700/50 p-3 rounded-xl border border-slate-100 dark:border-slate-700">
+            <p className="font-semibold text-slate-500 uppercase tracking-wider mb-0.5">Attachment Path</p>
+            <span className="font-mono text-[10px]">{documentUrl}</span>
           </div>
-          <div className="flex items-center gap-2">
+
+          {/* Document Viewer Body */}
+          <div className="flex-1 bg-slate-100 dark:bg-slate-900/40 min-h-[320px] rounded-2xl flex items-center justify-center overflow-auto border border-slate-200 dark:border-slate-700">
+            {documentUrl.toLowerCase().endsWith('.pdf') || documentUrl.includes('.pdf?') ? (
+              <iframe
+                src={documentUrl}
+                title={documentName}
+                className="w-full h-full min-h-[320px] rounded-2xl bg-white shadow-sm border-0"
+              ></iframe>
+            ) : (
+              <div className="max-w-full max-h-full flex items-center justify-center p-2">
+                <img
+                  src={documentUrl}
+                  alt={documentName}
+                  className="max-w-full max-h-[50vh] object-contain rounded-2xl shadow-md border border-slate-200 dark:border-slate-700 bg-white"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Action Buttons */}
+          <div className="grid grid-cols-2 gap-3 pt-2">
             <a
               href={documentUrl}
               target="_blank"
               rel="noreferrer"
-              className="p-2 text-slate-600 hover:text-primary hover:bg-slate-200/50 rounded-xl transition flex items-center gap-1 text-xs font-semibold"
+              className="flex items-center justify-center gap-1.5 py-2.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-bold rounded-xl text-xs transition"
             >
-              <FiExternalLink className="text-base" />
+              <FiExternalLink />
               <span>Open Original</span>
             </a>
             <a
               href={documentUrl}
               download
-              className="p-2 bg-primary text-white hover:bg-primary-dark rounded-xl transition flex items-center gap-1 text-xs font-semibold"
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-center gap-1.5 py-2.5 bg-primary text-white hover:bg-primary-dark font-bold rounded-xl text-xs shadow-md transition"
             >
-              <FiDownload className="text-base" />
+              <FiDownload />
               <span>Download</span>
             </a>
-            <button
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/50 rounded-xl transition"
-            >
-              <FiX className="text-2xl" />
-            </button>
           </div>
         </div>
-
-        {/* Content Viewer Body */}
-        <div className="flex-1 bg-slate-100 p-4 flex items-center justify-center overflow-auto">
-          {isPdf ? (
-            <iframe
-              src={documentUrl}
-              title={documentName}
-              className="w-full h-full rounded-2xl border border-slate-200 bg-white shadow-sm"
-            ></iframe>
-          ) : (
-            <div className="max-w-full max-h-full flex items-center justify-center p-2">
-              <img
-                src={documentUrl}
-                alt={documentName}
-                className="max-w-full max-h-[70vh] object-contain rounded-2xl shadow-lg border border-slate-200 bg-white"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+      )}
+    </Drawer>
   );
 };
 

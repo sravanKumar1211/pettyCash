@@ -28,8 +28,10 @@ class ExpenseService {
       ...(files['attachments[]'] || [])
     ];
 
-    for (const file of attachmentFiles) {
-      const fileUrl = await storageService.uploadFile(file);
+    for (let idx = 0; idx < attachmentFiles.length; idx++) {
+      const file = attachmentFiles[idx];
+      const folder = idx < 2 ? 'receipts' : 'expenses';
+      const fileUrl = await storageService.uploadFile(file, folder);
       if (fileUrl) {
         uploadedUrls.push(fileUrl);
       }

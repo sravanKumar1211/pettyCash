@@ -6,33 +6,37 @@ import logger from '../utils/logger.js';
 
 const notificationWorker = new Worker('notification-queue', async (job) => {
   logger.info(`📱 Processing notification job: ${job.name} (ID: ${job.id})`);
-  const { token, userId, title, body, data, type } = job.data;
+  const { token, userId, userIds, title, body, data, type } = job.data;
 
-  // 1. Create In-App Notification entry in database if userId present
-  if (userId || (data && data.requestId)) {
+  // 1. Create In-App Notification entries in database
+  const targetUserIds = userIds || (userId ? [userId] : (data && data.userId ? [data.userId] : []));
+
+  for (const uid of targetUserIds) {
     try {
-      const targetUserId = userId || data.userId;
-      if (targetUserId) {
-        await Notification.create({
-          userId: targetUserId,
-          title,
-          message: body,
-          type: type || 'WORKFLOW',
-          metadata: data || {},
-        });
-      }
+      await Notification.create({
+        userId: uid,
+        title,
+        message: body,
+        type: type || 'WORKFLOW',
+        metadata: data || {},
+      });
     } catch (err) {
-      logger.error('Failed to create in-app Notification record:', err.message);
+      logger.error(`Failed to create in-app Notification record for user ${uid}:`, err.message);
     }
   }
 
-  // 2. Dispatch FCM Push Notification
-  switch (job.name) {
-    case 'status-changed':
+  // 2. Dispatch FCM Push Notifications
+  try {
+    if (token) {
       await notificationService.sendPushNotification(token, title, body, data);
-      break;
-    default:
-      logger.warn(`⚠️ Unknown notification job name: ${job.name}`);
+    } else if (userIds && userIds.length > 0) {
+      await notificationService.sendToUsers(userIds, title, body, data);
+    } else if (userId || (data && data.userId)) {
+      const uid = userId || data.userId;
+      await notificationService.sendToUser(uid, title, body, data);
+    }
+  } catch (err) {
+    logger.error('Error dispatching push notification in worker:', err.message);
   }
 }, {
   connection,

@@ -53,9 +53,10 @@ class AuthController {
   async logout(req, res, next) {
     try {
       const refreshToken = req.cookies.refreshToken;
-      if (refreshToken) {
-        await authService.logout(refreshToken);
-      }
+      const fcmToken = req.body?.fcmToken || req.query?.fcmToken;
+
+      await authService.logout(refreshToken, fcmToken);
+
       res.clearCookie('refreshToken', {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',

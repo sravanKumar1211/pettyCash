@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
+import { selectCurrentToken } from '../store/slices/authSlice';
 import api from '../services/api';
 import { formatINR } from '../utils/currencyFormatter.js';
 import {
@@ -38,6 +40,7 @@ const REPORTS_LIST = [
 ];
 
 const ReportsHub = () => {
+  const token = useSelector(selectCurrentToken);
   const [selectedReport, setSelectedReport] = useState('ledger');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -136,9 +139,10 @@ const ReportsHub = () => {
       endDate,
       status,
       format,
+      token,
     }).toString();
 
-    const exportUrl = `${api.defaults.baseURL}/reports/${selectedReport}/export?${query}`;
+    const exportUrl = `/api/reports/${selectedReport}/export?${query}`;
     window.open(exportUrl, '_blank');
   };
 

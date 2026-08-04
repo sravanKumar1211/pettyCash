@@ -13,10 +13,15 @@ import Notification from './Notification.js';
 import Category from './Category.js';
 import Holiday from './Holiday.js';
 import SystemSetting from './SystemSetting.js';
+import UserFcmToken from './UserFcmToken.js';
 
 // User <-> RefreshToken
 User.hasMany(RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
 RefreshToken.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+// User <-> UserFcmToken
+User.hasMany(UserFcmToken, { foreignKey: 'userId', as: 'fcmTokens', onDelete: 'CASCADE' });
+UserFcmToken.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
 // User <-> PettyCashRequest (requester, principal, finance)
 User.hasMany(PettyCashRequest, { foreignKey: 'userId', as: 'requests', onDelete: 'CASCADE' });
@@ -81,4 +86,5 @@ export {
   Category,
   Holiday,
   SystemSetting,
+  UserFcmToken,
 };

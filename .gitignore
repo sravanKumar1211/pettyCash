@@ -4,3 +4,8 @@ frontend/node_modules/
 frontend/dist/
 *.log
 .DS_Store
+.env
+.env.*
+*-firebase-adminsdk-*.json
+*.timestamp-*.mjs
+backend/uploads/

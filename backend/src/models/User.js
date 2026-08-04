@@ -69,12 +69,6 @@ const User = sequelize.define('User', {
       }
     },
   },
-  indexes: [
-    {
-      unique: true,
-      fields: ['email'],
-    },
-  ],
 });
 
 User.prototype.comparePassword = async function (candidatePassword) {

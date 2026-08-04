@@ -86,8 +86,8 @@ export const checkFinanceExpirations = async () => {
   }
 };
 
-// Schedule job to run every hour
-cron.schedule('0 * * * *', () => {
+// Schedule job to run daily at midnight
+cron.schedule('0 0 * * *', () => {
   checkFinanceExpirations();
 });
 

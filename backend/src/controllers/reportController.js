@@ -21,9 +21,9 @@ class ReportController {
       const report = await reportService.getReport(reportType, req.query);
 
       if (format.toLowerCase() === 'pdf') {
-        return exportService.generatePDF(report, res);
+        return exportService.generatePDF(report, res, req.user, req.query);
       } else if (format.toLowerCase() === 'excel' || format.toLowerCase() === 'xlsx') {
-        return exportService.generateExcel(report, res);
+        return exportService.generateExcel(report, res, req.user, req.query);
       } else {
         return exportService.generateCSV(report, res);
       }

@@ -1,22 +1,73 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectCurrentUser, logout } from '../store/slices/authSlice';
-import { Navigate, Outlet, Link, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiHome, FiUser, FiLogOut, FiMenu, FiX, FiCreditCard, FiBarChart2, FiBell, FiSun, FiMoon, FiSettings, FiShield } from 'react-icons/fi';
+import { FiHome, FiUser, FiLogOut, FiMenu, FiX, FiCreditCard, FiBarChart2, FiBell, FiSettings } from 'react-icons/fi';
 import NotificationCenter from '../components/NotificationCenter';
-import { useTheme } from '../context/ThemeContext';
 import api from '../services/api';
+import { requestFcmToken, onForegroundMessage } from '../firebase/firebase';
+
+// Memoized Desktop Sidebar Component
+const DesktopSidebar = React.memo(({ user, navItems, handleLogout }) => {
+  return (
+    <aside className="hidden md:flex flex-col w-64 bg-primary text-white p-6 shadow-xl relative z-10">
+      <div className="flex items-center gap-3 mb-10">
+        <div className="h-10 w-10 bg-secondary text-primary rounded-xl flex items-center justify-center font-bold text-xl shadow-md">
+          P
+        </div>
+        <div>
+          <h2 className="font-bold text-lg leading-tight">PettyCash</h2>
+          <span className="text-xs text-primary-light font-medium tracking-wide">Enterprise Suite</span>
+        </div>
+      </div>
+
+      <nav className="flex-1 space-y-2">
+        {navItems.map((item) => (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                isActive
+                  ? 'bg-secondary text-primary font-bold shadow-md shadow-secondary/20'
+                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
+              }`
+            }
+          >
+            {item.icon}
+            <span>{item.name}</span>
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="mt-auto border-t border-white/10 pt-4">
+        <div className="mb-4">
+          <p className="text-sm font-semibold truncate">{user.name}</p>
+          <span className="text-xs text-secondary font-medium uppercase tracking-wider">{user.role}</span>
+        </div>
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-slate-200 hover:bg-red-500/20 hover:text-red-200 transition-all duration-200"
+        >
+          <FiLogOut className="text-xl" />
+          <span>Logout</span>
+        </button>
+      </div>
+    </aside>
+  );
+});
+
+DesktopSidebar.displayName = 'DesktopSidebar';
 
 const DashboardLayout = () => {
   const user = useSelector(selectCurrentUser);
   const dispatch = useDispatch();
-  const location = useLocation();
-  const { theme, toggleTheme } = useTheme();
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [currentFcmToken, setCurrentFcmToken] = useState(null);
 
   const fetchUnreadCount = async () => {
     if (!user) return;
@@ -29,9 +80,33 @@ const DashboardLayout = () => {
   };
 
   useEffect(() => {
+    if (!user) return;
+
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+
+    // Request FCM Token on app load
+    requestFcmToken().then((token) => {
+      if (token) {
+        setCurrentFcmToken(token);
+        api.post('/notifications/fcm-token', {
+          fcmToken: token,
+          deviceName: navigator.userAgent,
+          browser: 'Web Browser',
+          platform: navigator.platform,
+        }).catch((err) => console.warn('Failed to register FCM token:', err));
+      }
+    });
+
+    // Register foreground notification listener
+    const unsubscribe = onForegroundMessage(() => {
+      fetchUnreadCount();
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubscribe();
+    };
   }, [user]);
 
   if (!user) {
@@ -40,7 +115,7 @@ const DashboardLayout = () => {
 
   const handleLogout = async () => {
     try {
-      await api.post('/auth/logout');
+      await api.post('/auth/logout', { fcmToken: currentFcmToken });
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
@@ -61,55 +136,12 @@ const DashboardLayout = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-appBg dark:bg-slate-900 flex flex-col md:flex-row transition-colors duration-200">
-      {/* Sidebar - Desktop */}
-      <aside className="hidden md:flex flex-col w-64 bg-primary dark:bg-slate-950 text-white p-6 shadow-xl relative z-10">
-        <div className="flex items-center gap-3 mb-10">
-          <div className="h-10 w-10 bg-secondary text-primary rounded-xl flex items-center justify-center font-bold text-xl shadow-md">
-            P
-          </div>
-          <div>
-            <h2 className="font-bold text-lg leading-tight">PettyCash</h2>
-            <span className="text-xs text-primary-light font-medium tracking-wide">Enterprise Suite</span>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-2">
-          {navItems.map((item) => {
-            const isActive = location.pathname === item.path;
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive
-                    ? 'bg-secondary text-primary font-bold shadow-md shadow-secondary/20'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                  }`}
-              >
-                {item.icon}
-                <span>{item.name}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="mt-auto border-t border-white/10 pt-4">
-          <div className="mb-4">
-            <p className="text-sm font-semibold truncate">{user.name}</p>
-            <span className="text-xs text-secondary font-medium uppercase tracking-wider">{user.role}</span>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-slate-200 hover:bg-red-500/20 hover:text-red-200 transition-all duration-200"
-          >
-            <FiLogOut className="text-xl" />
-            <span>Logout</span>
-          </button>
-        </div>
-      </aside>
+    <div className="min-h-screen bg-appBg flex flex-col md:flex-row transition-colors duration-200">
+      {/* Sidebar - Desktop (Memoized) */}
+      <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} />
 
       {/* Top navbar for Mobile */}
-      <header className="flex md:hidden items-center justify-between bg-primary dark:bg-slate-950 text-white p-4 shadow-md">
+      <header className="flex md:hidden items-center justify-between bg-primary text-white p-4 shadow-md">
         <div className="flex items-center gap-2">
           <div className="h-8 w-8 bg-secondary text-primary rounded-lg flex items-center justify-center font-bold text-lg shadow-sm">
             P
@@ -117,12 +149,6 @@ const DashboardLayout = () => {
           <h2 className="font-bold text-base">PettyCash</h2>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={toggleTheme}
-            className="p-2 text-white hover:text-secondary focus:outline-none"
-          >
-            {theme === 'dark' ? <FiSun className="text-xl" /> : <FiMoon className="text-xl" />}
-          </button>
           <button
             onClick={() => setNotificationsOpen(true)}
             className="p-2 text-white hover:text-secondary relative focus:outline-none"
@@ -154,7 +180,7 @@ const DashboardLayout = () => {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -100 }}
               transition={{ duration: 0.3 }}
-              className="md:hidden fixed inset-y-0 left-0 w-64 bg-primary dark:bg-slate-950 text-white p-6 shadow-2xl z-50 flex flex-col"
+              className="md:hidden fixed inset-y-0 left-0 w-64 bg-primary text-white p-6 shadow-2xl z-50 flex flex-col"
             >
               <div className="flex items-center justify-between mb-8">
                 <div className="flex items-center gap-2">
@@ -169,23 +195,23 @@ const DashboardLayout = () => {
               </div>
 
               <nav className="space-y-2 flex-1">
-                {navItems.map((item) => {
-                  const isActive = location.pathname === item.path;
-                  return (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      onClick={() => setMobileOpen(false)}
-                      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive
+                {navItems.map((item) => (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                        isActive
                           ? 'bg-secondary text-primary font-bold shadow-md shadow-secondary/20'
                           : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                        }`}
-                    >
-                      {item.icon}
-                      <span>{item.name}</span>
-                    </Link>
-                  );
-                })}
+                      }`
+                    }
+                  >
+                    {item.icon}
+                    <span>{item.name}</span>
+                  </NavLink>
+                ))}
               </nav>
 
               <div className="mt-auto border-t border-white/10 pt-4">
@@ -209,24 +235,15 @@ const DashboardLayout = () => {
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
         {/* Header - Desktop only */}
-        <header className="hidden md:flex items-center justify-between bg-white dark:bg-slate-800 px-8 py-4 border-b border-slate-100 dark:border-slate-700 shadow-sm transition-colors duration-200">
+        <header className="hidden md:flex items-center justify-between bg-white px-8 py-4 border-b border-slate-100 shadow-sm transition-colors duration-200">
           <div>
-            <p className="text-xs text-slate-400">Welcome, {user.name} ({user.role})</p>
+            <p className="text-sm font-semibold text-slate-700">Welcome, {user.name} ({user.role})</p>
           </div>
           <div className="flex items-center gap-3">
-            {/* Dark Mode Switcher */}
-            <button
-              onClick={toggleTheme}
-              className="p-2.5 bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 rounded-xl transition border border-slate-200 dark:border-slate-600"
-              title="Toggle Light / Dark Mode"
-            >
-              {theme === 'dark' ? <FiSun className="text-lg text-amber-400" /> : <FiMoon className="text-lg text-slate-600" />}
-            </button>
-
             {/* Notification Bell */}
             <button
               onClick={() => setNotificationsOpen(true)}
-              className="p-2.5 bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition relative border border-slate-200 dark:border-slate-600"
+              className="p-2.5 bg-slate-50 text-slate-700 rounded-xl transition relative border border-slate-200"
             >
               <FiBell className="text-lg" />
               {unreadCount > 0 && (
@@ -235,7 +252,7 @@ const DashboardLayout = () => {
                 </span>
               )}
             </button>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-800">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               API Connected
             </span>

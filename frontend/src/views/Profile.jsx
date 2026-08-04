@@ -13,6 +13,10 @@ const updateProfileSchema = z.object({
 const changePasswordSchema = z.object({
   oldPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(6, 'Password must be at least 6 characters'),
+  confirmPassword: z.string().min(1, 'Confirm password is required'),
+}).refine(data => data.newPassword === data.confirmPassword, {
+  message: 'Passwords must match',
+  path: ['confirmPassword'],
 });
 
 const changeEmailSchema = z.object({
@@ -79,7 +83,7 @@ const Profile = () => {
       await api.post('/users/change-email', data);
       setTempNewEmail(data.newEmail);
       setShowOtpField(true);
-      setEmailMsg({ type: 'success', text: `OTP sent to ${data.newEmail}. Please enter it below.` });
+      setEmailMsg({ type: 'success', text: `OTP sent to your registered email (${user.email}). Please enter it below.` });
     } catch (err) {
       setEmailMsg({ type: 'error', text: err.response?.data?.message || 'Failed to request email change.' });
     }
@@ -133,67 +137,69 @@ const Profile = () => {
         </div>
 
         {/* Change Email Card */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-          <h3 className="text-lg font-bold text-slate-800">Change Email Address</h3>
+        {user.role === 'Principal' && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+            <h3 className="text-lg font-bold text-slate-800">Change Email Address</h3>
 
-          {emailMsg && (
-            <div className={`p-3 text-sm rounded-xl border ${emailMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'}`}>
-              {emailMsg.text}
-            </div>
-          )}
-
-          {!showOtpField ? (
-            <form onSubmit={emailSubmit(onRequestEmailChange)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Current Email</label>
-                <input
-                  type="email"
-                  value={user.email}
-                  disabled
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-400 text-sm"
-                />
+            {emailMsg && (
+              <div className={`p-3 text-sm rounded-xl border ${emailMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'}`}>
+                {emailMsg.text}
               </div>
+            )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">New Email</label>
-                <input
-                  type="email"
-                  placeholder="newemail@company.com"
-                  {...emailReg('newEmail')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
-                />
-                {emailErrors.newEmail && <p className="text-xs text-red-500 mt-1">{emailErrors.newEmail.message}</p>}
-              </div>
+            {!showOtpField ? (
+              <form onSubmit={emailSubmit(onRequestEmailChange)} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Current Email</label>
+                  <input
+                    type="email"
+                    value={user.email}
+                    disabled
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-400 text-sm"
+                  />
+                </div>
 
-              <button type="submit" className="w-full bg-primary hover:bg-primary-dark text-white font-bold py-2.5 rounded-xl text-sm transition">
-                Request Verification OTP
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={otpSubmit(onVerifyEmailOtp)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Enter Verification OTP</label>
-                <input
-                  type="text"
-                  maxLength="6"
-                  placeholder="000000"
-                  {...otpReg('otp')}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-center tracking-widest text-lg font-bold"
-                />
-                {otpErrors.otp && <p className="text-xs text-red-500 mt-1">{otpErrors.otp.message}</p>}
-              </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">New Email</label>
+                  <input
+                    type="email"
+                    placeholder="newemail@company.com"
+                    {...emailReg('newEmail')}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
+                  />
+                  {emailErrors.newEmail && <p className="text-xs text-red-500 mt-1">{emailErrors.newEmail.message}</p>}
+                </div>
 
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setShowOtpField(false)} className="w-1/2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-sm transition">
-                  Back
+                <button type="submit" className="w-full bg-primary hover:bg-primary-dark text-white font-bold py-2.5 rounded-xl text-sm transition">
+                  Request Verification OTP
                 </button>
-                <button type="submit" className="w-1/2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm transition">
-                  Verify & Update
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+              </form>
+            ) : (
+              <form onSubmit={otpSubmit(onVerifyEmailOtp)} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Enter Verification OTP</label>
+                  <input
+                    type="text"
+                    maxLength="6"
+                    placeholder="000000"
+                    {...otpReg('otp')}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-center tracking-widest text-lg font-bold"
+                  />
+                  {otpErrors.otp && <p className="text-xs text-red-500 mt-1">{otpErrors.otp.message}</p>}
+                </div>
+
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShowOtpField(false)} className="w-1/2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-sm transition">
+                    Back
+                  </button>
+                  <button type="submit" className="w-1/2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                    Verify & Update
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Change password settings */}
@@ -227,6 +233,17 @@ const Profile = () => {
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
             />
             {passErrors.newPassword && <p className="text-xs text-red-500 mt-1">{passErrors.newPassword.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Confirm New Password</label>
+            <input
+              type="password"
+              placeholder="••••••••"
+              {...passReg('confirmPassword')}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-primary text-sm"
+            />
+            {passErrors.confirmPassword && <p className="text-xs text-red-500 mt-1">{passErrors.confirmPassword.message}</p>}
           </div>
 
           <button type="submit" className="w-full bg-primary hover:bg-primary-dark text-white font-bold py-2.5 rounded-xl text-sm transition">

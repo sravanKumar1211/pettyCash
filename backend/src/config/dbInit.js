@@ -1,4 +1,4 @@
-import { sequelize, User, Wallet, Category, SystemSetting } from '../models/index.js';
+import { sequelize, User, Wallet, Category, SystemSetting, CashPool } from '../models/index.js';
 import logger from '../utils/logger.js';
 
 const initializeDatabase = async () => {
@@ -82,6 +82,16 @@ const initializeDatabase = async () => {
         where: { key: set.key },
         defaults: set,
       });
+    }
+
+    // Seed default Cash Pool
+    const pool = await CashPool.findOne();
+    if (!pool) {
+      await CashPool.create({
+        balance: 10000.00,
+        lastReplenishedAt: new Date(),
+      });
+      logger.info('💵 Seeded default Cash Pool with balance 10,000.00');
     }
 
   } catch (error) {

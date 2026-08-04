@@ -31,6 +31,10 @@ class UserService {
       throw new Error('User not found');
     }
 
+    if (user.role !== 'Principal') {
+      throw new Error('Email change feature is strictly restricted to Principal accounts only.');
+    }
+
     const emailTaken = await userRepository.findByEmail(newEmail);
     if (emailTaken) {
       throw new Error('Email is already in use by another account');
@@ -45,8 +49,9 @@ class UserService {
       emailOtpExpires: otpExpires,
     });
 
+    // Send OTP ONLY to the EXISTING registered email (user.email), NOT to newEmail
     await queueService.addEmailJob('otp-email', {
-      email: newEmail,
+      email: user.email,
       name: user.name,
       otp,
     });
@@ -58,11 +63,15 @@ class UserService {
       throw new Error('User not found');
     }
 
+    if (user.role !== 'Principal') {
+      throw new Error('Email change feature is strictly restricted to Principal accounts only.');
+    }
+
     if (user.tempNewEmail !== newEmail) {
       throw new Error('Verification target email mismatch');
     }
 
-    if (user.emailOtp !== otp || new Date() > new Date(user.emailOtpExpires)) {
+    if (!user.emailOtp || user.emailOtp !== otp || new Date() > new Date(user.emailOtpExpires)) {
       throw new Error('Invalid or expired OTP code');
     }
 

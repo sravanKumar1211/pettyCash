@@ -739,12 +739,13 @@ class RequestService {
       const categoryMap = {};
 
       requests.forEach(r => {
-        const amt = parseFloat(r.approvedAmount || r.requestedAmount);
-        totalRequested += amt;
-        if (r.status === 'SUBMITTED' || r.status === 'CLARIFICATION_REQUESTED') totalPending += amt;
+        const reqAmt = parseFloat(r.requestedAmount);
+        const appAmt = parseFloat(r.approvedAmount || r.requestedAmount);
+        totalRequested += reqAmt;
+        if (r.status === 'SUBMITTED' || r.status === 'CLARIFICATION_REQUESTED') totalPending += reqAmt;
         if (r.status === 'WALLET_CREDITED' || r.status === 'EXPENSE_SETTLED') {
-          totalPaid += amt;
-          categoryMap[r.category] = (categoryMap[r.category] || 0) + amt;
+          totalPaid += appAmt;
+          categoryMap[r.category] = (categoryMap[r.category] || 0) + appAmt;
         }
       });
 

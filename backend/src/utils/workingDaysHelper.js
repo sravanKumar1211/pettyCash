@@ -2,7 +2,7 @@ import { Holiday } from '../models/index.js';
 
 export const isWeekend = (date) => {
   const day = date.getDay();
-  return day === 0 || day === 6; // 0 = Sunday, 6 = Saturday
+  return day === 0; // Only Sunday is weekend
 };
 
 export const isHoliday = (date, holidaySet = new Set()) => {

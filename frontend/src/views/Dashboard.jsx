@@ -75,6 +75,9 @@ const Dashboard = () => {
   const [showPrincipalEditModal, setShowPrincipalEditModal] = useState(false);
   const [showFinanceEditModal, setShowFinanceEditModal] = useState(false);
   const [showFinanceApproveModal, setShowFinanceApproveModal] = useState(false);
+  const [showFinanceRejectDrawer, setShowFinanceRejectDrawer] = useState(false);
+  const [financeRejectComment, setFinanceRejectComment] = useState('');
+  const [totalSpent, setTotalSpent] = useState(0);
 
   const [selectedRequest, setSelectedRequest] = useState(null);
 
@@ -113,17 +116,24 @@ const Dashboard = () => {
     try {
       setLoading(true);
       setError(null);
-      const [statsRes, requestsRes, walletRes, ledgerRes] = await Promise.all([
+      const calls = [
         api.get('/dashboard/stats'),
         api.get('/requests'),
         api.get('/users/wallet'),
         api.get('/users/wallet/ledger'),
-      ]);
-      setStats(statsRes.data.data);
-      setRequests(requestsRes.data.data);
-      setWallet(walletRes.data.data);
-      setLedger(ledgerRes.data.data);
-      dispatch(setWalletData({ wallet: walletRes.data.data, ledger: ledgerRes.data.data }));
+      ];
+      if (user?.role === 'Staff') {
+        calls.push(api.get('/expenses/stats'));
+      }
+      const results = await Promise.all(calls);
+      setStats(results[0].data.data);
+      setRequests(results[1].data.data);
+      setWallet(results[2].data.data);
+      setLedger(results[3].data.data);
+      dispatch(setWalletData({ wallet: results[2].data.data, ledger: results[3].data.data }));
+      if (user?.role === 'Staff' && results[4]) {
+        setTotalSpent(results[4].data.data.totalSpent || 0);
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load dashboard data.');
     } finally {
@@ -287,21 +297,31 @@ const Dashboard = () => {
     }
   };
 
-  // Finance Reject Action
-  const handleFinanceRejectAction = async (requestId) => {
-    const comment = prompt('Please enter remarks for Finance rejection:');
-    if (!comment || !comment.trim()) {
-      alert('Remarks are mandatory when rejecting.');
+  // Finance Reject Drawer Actions
+  const openFinanceRejectDrawer = (r) => {
+    setSelectedRequest(r);
+    setFinanceRejectComment('');
+    setReviewError('');
+    setShowFinanceRejectDrawer(true);
+  };
+
+  const handleFinanceRejectSubmit = async (e) => {
+    e.preventDefault();
+    if (!financeRejectComment.trim()) {
+      setReviewError('Remarks are mandatory when rejecting.');
       return;
     }
     try {
-      await api.post(`/requests/${requestId}/finance-review`, {
+      setReviewError('');
+      await api.post(`/requests/${selectedRequest.id}/finance-review`, {
         status: 'REJECTED_FINANCE',
-        comment,
+        comment: financeRejectComment,
       });
+      setShowFinanceRejectDrawer(false);
+      setSelectedRequest(null);
       fetchDashboardData();
     } catch (err) {
-      alert(err.response?.data?.message || 'Rejection failed.');
+      setReviewError(err.response?.data?.message || 'Rejection failed.');
     }
   };
 
@@ -343,7 +363,7 @@ const Dashboard = () => {
       {/* Top Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800 dark:text-white">Hello, {user.name}</h2>
+          <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white">Hello, {user.name}</h2>
           {/* <p className="text-sm text-slate-500 dark:text-slate-400">Lifecycle: Staff → Principal → Finance → Cheque → Wallet → Expense</p> */}
         </div>
         <div className="flex flex-wrap gap-3">
@@ -370,30 +390,30 @@ const Dashboard = () => {
       {user.role === 'Staff' && (
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-primary-10 text-primary rounded-xl flex items-center justify-center text-xl font-bold">
+            <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center text-xl font-bold">
               <FiCreditCard />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">My Wallet Balance</p>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Wallet Balance</p>
               <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(wallet?.balance || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-slate-100 text-slate-600 rounded-xl flex items-center justify-center text-xl font-bold">
+            <div className="h-12 w-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center text-xl font-bold">
               <FiFolder />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Requested</p>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Requests</p>
               <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalRequested || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiClock />
+            <div className="h-12 w-12 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center text-xl font-bold">
+              <FiTrendingUp />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Workflow</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPending || 0)}</h3>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Spent</p>
+              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(totalSpent || 0)}</h3>
             </div>
           </div>
           <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
@@ -401,7 +421,7 @@ const Dashboard = () => {
               <FiCheckCircle />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Credited</p>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Approved</p>
               <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPaid || 0)}</h3>
             </div>
           </div>
@@ -467,19 +487,19 @@ const Dashboard = () => {
       {/* REQUESTS WORKFLOW TABLE & CHART */}
       <div className="w-full">
         <div className="w-full bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 overflow-hidden">
-          <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-4">Petty Cash Requests Workflow</h3>
+          <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-4">Petty Cash Requests Workflow</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-700 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  <th className="pb-3">Title & Staff</th>
-                  <th className="pb-3">Requested</th>
-                  <th className="pb-3">Approved</th>
-                  <th className="pb-3">Status</th>
-                  <th className="pb-3 text-right">Actions</th>
+                <tr className="border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="pb-3 w-[30%]">Title & Staff</th>
+                  <th className="pb-3 w-[15%]">Requested</th>
+                  <th className="pb-3 w-[15%]">Approved</th>
+                  <th className="pb-3 w-[20%]">Status</th>
+                  <th className="pb-3 w-[20%] text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50 dark:divide-slate-700 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-sm">
                 {requests.length === 0 ? (
                   <tr>
                     <td colSpan="5" className="py-6 text-center text-slate-400">
@@ -495,25 +515,25 @@ const Dashboard = () => {
 
                     return (
                       <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition">
-                        <td className="py-3.5 pr-2">
+                        <td className="py-4 pr-2">
                           <p className="font-semibold text-slate-800 dark:text-white">{r.title}</p>
-                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                          <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
                             <span>By {r.requester?.name || 'Staff'}</span>
                             {r.priority && (
                               <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.priority === 'High' ? 'bg-red-100 text-red-700' : r.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
                                 }`}>
-                                {r.priority} Priority
+                                {r.priority}
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="py-3.5 font-medium text-slate-700 dark:text-slate-200">{formatINR(r.requestedAmount)}</td>
-                        <td className="py-3.5 font-semibold text-emerald-600">
+                        <td className="py-4 font-medium text-slate-700 dark:text-slate-200">{formatINR(r.requestedAmount)}</td>
+                        <td className="py-4 font-semibold text-emerald-600">
                           {['CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE'].includes(r.status) && r.approvedAmount != null
                             ? formatINR(r.approvedAmount)
                             : '—'}
                         </td>
-                        <td className="py-3.5">
+                        <td className="py-4">
                           <span
                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${r.status === 'SUBMITTED'
                               ? 'bg-amber-50 text-amber-700 border border-amber-100'
@@ -539,15 +559,14 @@ const Dashboard = () => {
                           </span>
                         </td>
 
-                        {/* REQUIREMENT 5: COMPACT REDESIGNED ACTION BUTTONS UI */}
-                        <td className="py-3.5 text-right">
+                        <td className="py-4 text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {/* Dedicated Principal Action Buttons */}
                             {isPrincipalActionable && (
                               <>
                                 <button
                                   onClick={() => handlePrincipalAction(r.id, 'APPROVE')}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  className="w-[72px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Approve Request"
                                 >
                                   <FiCheck className="text-sm stroke-[3]" />
@@ -555,7 +574,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   onClick={() => openPrincipalEditModal(r)}
-                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  className="w-[72px] h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Edit Request Details"
                                 >
                                   <FiEdit2 className="text-xs" />
@@ -563,7 +582,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   onClick={() => handlePrincipalAction(r.id, 'REJECT')}
-                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  className="w-[72px] h-7 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Reject Request"
                                 >
                                   <FiX className="text-sm stroke-[3]" />
@@ -577,7 +596,7 @@ const Dashboard = () => {
                               <>
                                 <button
                                   onClick={() => openFinanceApproveModal(r)}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  className="w-[72px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Approve Full or Partial Amount"
                                 >
                                   <FiCheck className="text-sm stroke-[3]" />
@@ -585,15 +604,15 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   onClick={() => openFinanceEditModal(r)}
-                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  className="w-[72px] h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Edit Approved Amount & Remarks"
                                 >
                                   <FiEdit2 className="text-xs" />
                                   <span>Edit</span>
                                 </button>
                                 <button
-                                  onClick={() => handleFinanceRejectAction(r.id)}
-                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                  onClick={() => openFinanceRejectDrawer(r)}
+                                  className="w-[72px] h-7 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                   title="Reject Request"
                                 >
                                   <FiX className="text-sm stroke-[3]" />
@@ -606,7 +625,7 @@ const Dashboard = () => {
                             {isChequeActionable && (
                               <button
                                 onClick={() => openChequeModal(r)}
-                                className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                className="px-3 h-7 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
                                 title="Issue Cheque and Credit Wallet"
                               >
                                 <FiCreditCard className="text-xs" />
@@ -787,11 +806,14 @@ const Dashboard = () => {
         )}
       </Drawer>
 
-      {/* FINANCE APPROVAL MODAL (Kept as modal since only 7 specified features convert to Drawer) */}
-      {showFinanceApproveModal && selectedRequest && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-700 relative">
-            <h3 className="text-xl font-bold text-slate-800 dark:text-white mb-1">Finance Approval</h3>
+      {/* FINANCE APPROVAL DRAWER */}
+      <Drawer
+        isOpen={Boolean(showFinanceApproveModal && selectedRequest)}
+        onClose={() => setShowFinanceApproveModal(false)}
+        title="Finance Approval"
+      >
+        {selectedRequest && (
+          <>
             <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
 
             {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
@@ -850,9 +872,45 @@ const Dashboard = () => {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Drawer>
+
+      {/* FINANCE REJECT DRAWER */}
+      <Drawer
+        isOpen={Boolean(showFinanceRejectDrawer && selectedRequest)}
+        onClose={() => setShowFinanceRejectDrawer(false)}
+        title="Finance Rejection Remarks"
+      >
+        {selectedRequest && (
+          <>
+            <p className="text-xs text-slate-400 mb-4">Request: {selectedRequest.title}</p>
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+            <form onSubmit={handleFinanceRejectSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Remarks / Reason for Rejection</label>
+                <textarea
+                  rows="3"
+                  value={financeRejectComment}
+                  onChange={(e) => setFinanceRejectComment(e.target.value)}
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  required
+                  placeholder="Mandatory remarks explaining the rejection..."
+                />
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowFinanceRejectDrawer(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-semibold">
+                  Confirm Reject
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Drawer>
 
       {/* CHEQUE ISSUANCE DRAWER */}
       <Drawer
@@ -1013,7 +1071,7 @@ const Dashboard = () => {
 
       {/* REQUEST DETAILS DRAWER */}
       <Drawer
-        isOpen={Boolean(selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal)}
+        isOpen={Boolean(selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal && !showFinanceRejectDrawer)}
         onClose={() => setSelectedRequest(null)}
         title={selectedRequest?.title || 'Request Details'}
       >
@@ -1061,6 +1119,28 @@ const Dashboard = () => {
                 {selectedRequest.principalActionDate && (
                   <p className="text-[11px] text-slate-400 text-right">
                     Edited On: {new Date(selectedRequest.principalActionDate).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* FINANCE RECOMMENDATION DETAILS */}
+            {(selectedRequest.approvedAmount != null || selectedRequest.financeComment) && (
+              <div className="mb-6 bg-emerald-50/70 dark:bg-emerald-900/20 p-4 rounded-2xl border border-emerald-200/70 dark:border-emerald-700/50 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">Finance Approved Amount</span>
+                  <span className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
+                    {selectedRequest.approvedAmount != null ? formatINR(selectedRequest.approvedAmount) : '—'}
+                  </span>
+                </div>
+                {selectedRequest.financeComment && (
+                  <p className="text-slate-700 dark:text-slate-300 text-xs">
+                    <strong>Finance Remarks:</strong> "{selectedRequest.financeComment}"
+                  </p>
+                )}
+                {selectedRequest.financeActionDate && (
+                  <p className="text-[11px] text-slate-400 text-right">
+                    Approved On: {new Date(selectedRequest.financeActionDate).toLocaleString()}
                   </p>
                 )}
               </div>
