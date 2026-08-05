@@ -41,7 +41,7 @@ class StorageService {
       fs.copyFileSync(file.path, destPath);
     }
     logger.info(`💾 Saved file to local storage: /uploads/${folder}/${filename}`);
-    
+
     // Return the proper server base URL so the frontend accesses http://server/uploads/...
     const port = env.PORT || 5000;
     return `http://localhost:${port}/uploads/${folder}/${filename}`;

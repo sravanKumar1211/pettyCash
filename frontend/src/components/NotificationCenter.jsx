@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import { onForegroundMessage } from '../firebase/firebase';
+import { getSocket } from '../services/socket';
 import {
   FiBell,
   FiX,
@@ -50,10 +50,16 @@ const NotificationCenter = ({ isOpen, onClose }) => {
   }, [isOpen, search, unreadOnly, page]);
 
   useEffect(() => {
-    const unsubscribe = onForegroundMessage((payload) => {
-      fetchNotifications();
-    });
-    return () => unsubscribe();
+    const socket = getSocket();
+    if (socket) {
+      const handleSocketNotif = () => {
+        fetchNotifications();
+      };
+      socket.on('notification', handleSocketNotif);
+      return () => {
+        socket.off('notification', handleSocketNotif);
+      };
+    }
   }, []);
 
   const handleMarkRead = async (id) => {

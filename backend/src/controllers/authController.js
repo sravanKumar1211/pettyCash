@@ -15,7 +15,12 @@ class AuthController {
   async register(req, res, next) {
     try {
       const user = await authService.register(req.body);
-      return ApiResponse.success(res, 'Registration successful. Check your email for verification link.', UserDto.render(user), 201);
+      return ApiResponse.success(
+        res,
+        'Registration successful. Check your email for verification link.',
+        UserDto.render(user),
+        201
+      );
     } catch (error) {
       next(error);
     }
@@ -75,7 +80,11 @@ class AuthController {
         return ApiResponse.error(res, 'Session token expired or missing', null, 401);
       }
 
-      const { user, accessToken, refreshToken: newRefreshToken } = await authService.refresh(refreshToken);
+      const {
+        user,
+        accessToken,
+        refreshToken: newRefreshToken,
+      } = await authService.refresh(refreshToken);
       setRefreshTokenCookie(res, newRefreshToken);
 
       return ApiResponse.success(res, 'Session refreshed', {
@@ -101,7 +110,10 @@ class AuthController {
     try {
       const { token, password } = req.body;
       await authService.resetPassword(token, password);
-      return ApiResponse.success(res, 'Password updated. You may now log in with your new credentials.');
+      return ApiResponse.success(
+        res,
+        'Password updated. You may now log in with your new credentials.'
+      );
     } catch (error) {
       next(error);
     }

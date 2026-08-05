@@ -76,7 +76,8 @@ const AdminSettings = () => {
   const fetchSettings = async () => {
     try {
       const res = await api.get('/admin/settings');
-      setSettings(res.data.data);
+      const filtered = (res.data.data || []).filter((s) => s.key !== 'LOW_BALANCE_THRESHOLD_PERCENT');
+      setSettings(filtered);
     } catch (err) {
       console.error(err);
     }
@@ -288,10 +289,21 @@ const AdminSettings = () => {
                     </td>
                     <td className="py-3 text-right">
                       <button
+                        type="button"
+                        role="switch"
+                        aria-checked={u.isVerified}
                         onClick={() => handleToggleVerify(u.id)}
-                        className="px-2.5 py-1 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-[11px] font-bold"
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 ${
+                          u.isVerified ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                        }`}
+                        title={u.isVerified ? 'Status: Active (Click to deactivate)' : 'Status: Inactive (Click to activate)'}
                       >
-                        Toggle Status
+                        <span className="sr-only">Toggle Status</span>
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            u.isVerified ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
                       </button>
                     </td>
                   </tr>

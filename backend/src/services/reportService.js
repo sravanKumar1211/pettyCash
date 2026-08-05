@@ -1,5 +1,12 @@
 import { Op } from 'sequelize';
-import { PettyCashRequest, ExpenseEntry, Wallet, WalletLedger, User, RequestAuditLog } from '../models/index.js';
+import {
+  PettyCashRequest,
+  ExpenseEntry,
+  Wallet,
+  WalletLedger,
+  User,
+  RequestAuditLog,
+} from '../models/index.js';
 import cacheService from './cacheService.js';
 
 class ReportService {
@@ -17,7 +24,13 @@ class ReportService {
         reportResult = await this.generateWalletReport({ userId });
         break;
       case 'expense':
-        reportResult = await this.generateExpenseReport({ startDate, endDate, category, userId, status });
+        reportResult = await this.generateExpenseReport({
+          startDate,
+          endDate,
+          category,
+          userId,
+          status,
+        });
         break;
       case 'ledger':
         reportResult = await this.generateLedgerReport({ startDate, endDate, userId, status });
@@ -70,7 +83,7 @@ class ReportService {
 
       const totalCredited = credits.reduce((sum, c) => sum + parseFloat(c.amount), 0);
       const totalDebited = debits.reduce((sum, d) => sum + parseFloat(d.amount), 0);
-      const isLowBalance = totalCredited > 0 && (balance / totalCredited) < 0.20;
+      const isLowBalance = totalCredited > 0 && balance / totalCredited < 0.2;
 
       rows.push({
         userName: w.user?.name || 'Unknown',
@@ -130,10 +143,22 @@ class ReportService {
 
   getRequestStatuses(status) {
     if (status === 'Pending') {
-      return ['SUBMITTED', 'APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'CLARIFICATION_REQUESTED', 'EXPIRED_RETURNED'];
+      return [
+        'SUBMITTED',
+        'APPROVED_PRINCIPAL',
+        'PARTIAL_APPROVED_PRINCIPAL',
+        'CLARIFICATION_REQUESTED',
+        'EXPIRED_RETURNED',
+      ];
     }
     if (status === 'Approved') {
-      return ['APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'];
+      return [
+        'APPROVED_FINANCE',
+        'PARTIAL_APPROVED_FINANCE',
+        'CHEQUE_ISSUED',
+        'WALLET_CREDITED',
+        'EXPENSE_SETTLED',
+      ];
     }
     if (status === 'Rejected') {
       return ['REJECTED_PRINCIPAL', 'REJECTED_FINANCE'];
@@ -174,7 +199,9 @@ class ReportService {
     const rows = ledgers.map((l) => ({
       date: l.createdAt,
       type: l.type,
-      reference: l.referenceNumber || (l.chequeNumber ? `REF-${l.chequeNumber}` : `REF-${l.id.substring(0, 8)}`),
+      reference:
+        l.referenceNumber ||
+        (l.chequeNumber ? `REF-${l.chequeNumber}` : `REF-${l.id.substring(0, 8)}`),
       description: l.description,
       credit: l.type === 'CREDIT' ? parseFloat(l.amount) : 0,
       debit: l.type === 'DEBIT' ? parseFloat(l.amount) : 0,
@@ -313,10 +340,13 @@ class ReportService {
       });
     }
 
-    const data = rows.map(r => ({
+    const data = rows.map((r) => ({
       userName: r.userName,
       totalAmount: r.totalAmount,
-      percentage: totalAllUsersSpent > 0 ? parseFloat(((r.totalAmount / totalAllUsersSpent) * 100).toFixed(2)) : 0,
+      percentage:
+        totalAllUsersSpent > 0
+          ? parseFloat(((r.totalAmount / totalAllUsersSpent) * 100).toFixed(2))
+          : 0,
     }));
 
     return {
@@ -330,7 +360,13 @@ class ReportService {
     const requests = await PettyCashRequest.findAll({
       where: {
         status: {
-          [Op.in]: ['APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'],
+          [Op.in]: [
+            'APPROVED_FINANCE',
+            'PARTIAL_APPROVED_FINANCE',
+            'CHEQUE_ISSUED',
+            'WALLET_CREDITED',
+            'EXPENSE_SETTLED',
+          ],
         },
       },
       include: [
@@ -388,7 +424,13 @@ class ReportService {
     const requests = await PettyCashRequest.findAll({
       where: {
         status: {
-          [Op.in]: ['SUBMITTED', 'APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'CLARIFICATION_REQUESTED', 'EXPIRED_RETURNED'],
+          [Op.in]: [
+            'SUBMITTED',
+            'APPROVED_PRINCIPAL',
+            'PARTIAL_APPROVED_PRINCIPAL',
+            'CLARIFICATION_REQUESTED',
+            'EXPIRED_RETURNED',
+          ],
         },
       },
       include: [{ model: User, as: 'requester', attributes: ['name'] }],
@@ -435,7 +477,7 @@ class ReportService {
       order: [['createdAt', 'DESC']],
     });
 
-    const rows = logs.map(l => ({
+    const rows = logs.map((l) => ({
       user: l.actor?.name || 'System',
       role: l.actionRole || l.actor?.role || '-',
       action: l.action,

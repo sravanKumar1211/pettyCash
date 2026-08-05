@@ -76,7 +76,12 @@ class RequestController {
   async respondClarification(req, res, next) {
     try {
       const ip = req.headers['x-forwarded-for'] || req.ip || '127.0.0.1';
-      const request = await requestService.respondClarification(req.user, req.params.id, req.body, ip);
+      const request = await requestService.respondClarification(
+        req.user,
+        req.params.id,
+        req.body,
+        ip
+      );
       return ApiResponse.success(res, 'Clarification answer submitted.', request);
     } catch (error) {
       next(error);

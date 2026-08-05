@@ -10,7 +10,7 @@ export async function up(queryInterface) {
     balance: {
       type: DataTypes.DECIMAL(12, 2),
       allowNull: false,
-      defaultValue: 10000.00,
+      defaultValue: 10000.0,
     },
     lastReplenishedAt: {
       type: DataTypes.DATE,

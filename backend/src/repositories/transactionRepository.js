@@ -7,9 +7,7 @@ class TransactionRepository {
 
   async findAll() {
     return Transaction.findAll({
-      include: [
-        { model: User, as: 'performer', attributes: ['id', 'name', 'email', 'role'] }
-      ],
+      include: [{ model: User, as: 'performer', attributes: ['id', 'name', 'email', 'role'] }],
       order: [['createdAt', 'DESC']],
     });
   }

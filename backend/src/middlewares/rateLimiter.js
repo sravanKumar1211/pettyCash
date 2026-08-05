@@ -17,6 +17,11 @@ export const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
-    return ApiResponse.error(res, 'Too many login attempts. Please try again after 15 minutes.', null, 429);
+    return ApiResponse.error(
+      res,
+      'Too many login attempts. Please try again after 15 minutes.',
+      null,
+      429
+    );
   },
 });

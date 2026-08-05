@@ -5,6 +5,11 @@ import { authorize } from '../middlewares/roleMiddleware.js';
 
 const router = express.Router();
 
-router.get('/stats', protect, authorize('Staff', 'Principal', 'Finance Head'), dashboardController.getStats);
+router.get(
+  '/stats',
+  protect,
+  authorize('Staff', 'Principal', 'Finance Head'),
+  dashboardController.getStats
+);
 
 export default router;

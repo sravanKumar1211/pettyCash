@@ -25,7 +25,12 @@ export const protect = async (req, res, next) => {
     }
 
     if (!user.isVerified) {
-      return ApiResponse.error(res, 'Please verify your email address to access this resource.', null, 403);
+      return ApiResponse.error(
+        res,
+        'Please verify your email address to access this resource.',
+        null,
+        403
+      );
     }
 
     req.user = user;

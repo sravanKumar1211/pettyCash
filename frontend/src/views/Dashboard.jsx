@@ -112,18 +112,34 @@ const Dashboard = () => {
     resolver: zodResolver(issueChequeSchema),
   });
 
+  const getDynamicCurrentMonth = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const lastDayNum = new Date(year, now.getMonth() + 1, 0).getDate();
+    return {
+      startDate: `${year}-${month}-01`,
+      endDate: `${year}-${month}-${String(lastDayNum).padStart(2, '0')}`,
+    };
+  };
+
+  const initialMonthRange = getDynamicCurrentMonth();
+  const [fromDate, setFromDate] = useState(initialMonthRange.startDate);
+  const [toDate, setToDate] = useState(initialMonthRange.endDate);
+
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
       setError(null);
+      const queryStr = user?.role === 'Staff' ? `?startDate=${fromDate}&endDate=${toDate}` : '';
       const calls = [
-        api.get('/dashboard/stats'),
+        api.get(`/dashboard/stats${queryStr}`),
         api.get('/requests'),
         api.get('/users/wallet'),
         api.get('/users/wallet/ledger'),
       ];
       if (user?.role === 'Staff') {
-        calls.push(api.get('/expenses/stats'));
+        calls.push(api.get(`/expenses/stats${queryStr}`));
       }
       const results = await Promise.all(calls);
       setStats(results[0].data.data);
@@ -143,7 +159,7 @@ const Dashboard = () => {
 
   useEffect(() => {
     fetchDashboardData();
-  }, [user]);
+  }, [user, fromDate, toDate]);
 
   const openDetailModal = async (r) => {
     try {
@@ -161,7 +177,7 @@ const Dashboard = () => {
     setPrincipalEditForm({
       title: r.title,
       description: r.description,
-      requestedAmount: r.requestedAmount,
+      requestedAmount: r.principalRecommendedAmount != null ? r.principalRecommendedAmount : r.requestedAmount,
       priority: r.priority || 'Medium',
       comment: r.principalComment || '',
     });
@@ -386,43 +402,107 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* METRICS CARDS */}
+      {/* LOW WALLET BALANCE ALERT BANNER (DASHBOARD) */}
+      {wallet?.balance != null && parseFloat(wallet.balance) <= 5000 && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-amber-800 dark:text-amber-300 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 bg-amber-500/20 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400 font-bold text-lg">
+              ⚠
+            </div>
+            <div>
+              <h4 className="font-extrabold text-sm">Low Wallet Balance Alert</h4>
+              <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                Current Balance: <strong>{formatINR(wallet.balance)}</strong> | Threshold: <strong>₹5,000</strong>
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1.5 bg-amber-500 text-white font-bold rounded-xl text-xs shadow-sm self-start sm:self-auto">
+            Low Balance Warning
+          </span>
+        </div>
+      )}
+
+      {/* METRICS CARDS & DATE FILTER (STAFF) */}
       {user.role === 'Staff' && (
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiCreditCard />
+        <div className="space-y-4">
+          {/* STAFF DASHBOARD DATE RANGE FILTER */}
+          <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Dashboard Date Range:</span>
+              <span className="text-[11px] text-slate-400 bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded font-medium">Default: Current Month</span>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Wallet Balance</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(wallet?.balance || 0)}</h3>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex items-center gap-1.5">
+                <label className="font-semibold text-slate-500">From:</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="h-8 px-3 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-semibold focus:outline-none focus:border-primary dark:text-white transition"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <label className="font-semibold text-slate-500">To:</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="h-8 px-3 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-semibold focus:outline-none focus:border-primary dark:text-white transition"
+                />
+              </div>
+
+              <button
+                onClick={() => {
+                  const m = getDynamicCurrentMonth();
+                  setFromDate(m.startDate);
+                  setToDate(m.endDate);
+                }}
+                className="h-8 px-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 text-slate-700 dark:text-slate-200 font-bold rounded-lg text-xs transition"
+              >
+                Current Month
+              </button>
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiFolder />
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center text-xl font-bold">
+                <FiCreditCard />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Wallet Balance</p>
+                <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(wallet?.balance || 0)}</h3>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Requests</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalRequested || 0)}</h3>
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center text-xl font-bold">
+                <FiFolder />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Requests</p>
+                <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalRequested || 0)}</h3>
+                <span className="text-[10px] text-slate-400 font-medium">{stats?.totalRequestsCount || 0} Request Entries</span>
+              </div>
             </div>
-          </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiTrendingUp />
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center text-xl font-bold">
+                <FiTrendingUp />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Spent</p>
+                <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalSpent || totalSpent || 0)}</h3>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Spent</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(totalSpent || 0)}</h3>
-            </div>
-          </div>
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
-            <div className="h-12 w-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center text-xl font-bold">
-              <FiCheckCircle />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Approved</p>
-              <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPaid || 0)}</h3>
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm flex items-center gap-4">
+              <div className="h-12 w-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center text-xl font-bold">
+                <FiCheckCircle />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Approved Amount</p>
+                <h3 className="text-xl font-bold text-slate-800 dark:text-white mt-1">{formatINR(stats?.totalPaid || 0)}</h3>
+              </div>
             </div>
           </div>
         </div>
@@ -514,7 +594,11 @@ const Dashboard = () => {
                     const isFinalized = ['REJECTED_PRINCIPAL', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(r.status);
 
                     return (
-                      <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition">
+                      <tr
+                        key={r.id}
+                        onClick={() => openDetailModal(r)}
+                        className="hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition cursor-pointer"
+                      >
                         <td className="py-4 pr-2">
                           <p className="font-semibold text-slate-800 dark:text-white">{r.title}</p>
                           <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
@@ -560,33 +644,33 @@ const Dashboard = () => {
                         </td>
 
                         <td className="py-4 text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                             {/* Dedicated Principal Action Buttons */}
                             {isPrincipalActionable && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={() => handlePrincipalAction(r.id, 'APPROVE')}
-                                  className="w-[72px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Approve Request"
+                                  className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Approve"
                                 >
-                                  <FiCheck className="text-sm stroke-[3]" />
-                                  <span>Approve</span>
+                                  <FiCheck className="text-base stroke-[3]" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => openPrincipalEditModal(r)}
-                                  className="w-[72px] h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Edit Request Details"
+                                  className="w-8 h-8 bg-amber-500 hover:bg-amber-600 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Edit"
                                 >
-                                  <FiEdit2 className="text-xs" />
-                                  <span>Edit</span>
+                                  <FiEdit2 className="text-sm" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => handlePrincipalAction(r.id, 'REJECT')}
-                                  className="w-[72px] h-7 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Reject Request"
+                                  className="w-8 h-8 bg-rose-600 hover:bg-rose-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Reject"
                                 >
-                                  <FiX className="text-sm stroke-[3]" />
-                                  <span>Reject</span>
+                                  <FiX className="text-base stroke-[3]" />
                                 </button>
                               </>
                             )}
@@ -595,28 +679,28 @@ const Dashboard = () => {
                             {isFinanceActionable && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={() => openFinanceApproveModal(r)}
-                                  className="w-[72px] h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Approve Full or Partial Amount"
+                                  className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Approve"
                                 >
-                                  <FiCheck className="text-sm stroke-[3]" />
-                                  <span>Approve</span>
+                                  <FiCheck className="text-base stroke-[3]" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => openFinanceEditModal(r)}
-                                  className="w-[72px] h-7 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Edit Approved Amount & Remarks"
+                                  className="w-8 h-8 bg-amber-500 hover:bg-amber-600 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Edit"
                                 >
-                                  <FiEdit2 className="text-xs" />
-                                  <span>Edit</span>
+                                  <FiEdit2 className="text-sm" />
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => openFinanceRejectDrawer(r)}
-                                  className="w-[72px] h-7 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
-                                  title="Reject Request"
+                                  className="w-8 h-8 bg-rose-600 hover:bg-rose-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
+                                  title="Reject"
                                 >
-                                  <FiX className="text-sm stroke-[3]" />
-                                  <span>Reject</span>
+                                  <FiX className="text-base stroke-[3]" />
                                 </button>
                               </>
                             )}
@@ -624,8 +708,9 @@ const Dashboard = () => {
                             {/* Dedicated Cheque Issuance Button */}
                             {isChequeActionable && (
                               <button
+                                type="button"
                                 onClick={() => openChequeModal(r)}
-                                className="px-3 h-7 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                                className="px-3 h-8 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer"
                                 title="Issue Cheque and Credit Wallet"
                               >
                                 <FiCreditCard className="text-xs" />
@@ -635,15 +720,16 @@ const Dashboard = () => {
 
                             {/* Processed Lock Indicator */}
                             {isFinalized && !isChequeActionable && (
-                              <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded-md">
+                              <span className="text-[11px] text-slate-400 font-semibold inline-flex items-center gap-1 px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded-md">
                                 <FiLock className="text-xs" /> Processed
                               </span>
                             )}
 
                             {/* Details Link */}
                             <button
+                              type="button"
                               onClick={() => openDetailModal(r)}
-                              className="text-xs font-bold text-primary dark:text-secondary hover:underline px-1 py-0.5"
+                              className="text-xs font-bold text-primary dark:text-secondary hover:underline px-2 py-1"
                             >
                               Details
                             </button>
@@ -695,15 +781,19 @@ const Dashboard = () => {
                 ></textarea>
               </div>
 
+              <div className="p-3 bg-slate-50 dark:bg-slate-700/60 rounded-xl text-xs space-y-1 border border-slate-100 dark:border-slate-600 mb-2">
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Original Requested Amount:</strong> <span className="font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</span> (Read-Only)</p>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Requested Amount (₹)</label>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Principal Recommended Amount (₹)</label>
                   <input
                     type="number"
                     step="0.01"
                     value={principalEditForm.requestedAmount}
                     onChange={(e) => setPrincipalEditForm({ ...principalEditForm, requestedAmount: e.target.value })}
-                    className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-emerald-600"
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-amber-600"
                     required
                   />
                 </div>
@@ -1077,90 +1167,168 @@ const Dashboard = () => {
       >
         {selectedRequest && (
           <>
-            <p className="text-xs text-slate-400 mb-4">Status: <strong className="text-primary">{selectedRequest.status}</strong></p>
-
-            <div className="grid grid-cols-2 gap-3 mb-6 bg-slate-50 dark:bg-slate-700/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 text-xs">
-              <div>
-                <span className="text-slate-400 font-semibold uppercase">Requested Amount</span>
-                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{formatINR(selectedRequest.requestedAmount)}</p>
-              </div>
-              <div>
-                <span className="text-slate-400 font-semibold uppercase">Approved Amount</span>
-                <p className="text-sm font-bold text-emerald-600 mt-0.5">
-                  {['CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE'].includes(selectedRequest.status) && selectedRequest.approvedAmount != null
-                    ? formatINR(selectedRequest.approvedAmount)
-                    : '—'}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-400 font-semibold uppercase">Difference</span>
-                <p className="text-sm font-bold text-rose-600 mt-0.5">{formatINR(selectedRequest.difference || 0)}</p>
-              </div>
-              <div>
-                <span className="text-slate-400 font-semibold uppercase">Category</span>
-                <p className="text-sm font-bold text-slate-800 dark:text-white mt-0.5">{selectedRequest.category}</p>
-              </div>
-            </div>
-
-            {/* PRINCIPAL RECOMMENDATION DETAILS */}
-            {(selectedRequest.principalRecommendedAmount != null || selectedRequest.principalComment) && (
-              <div className="mb-6 bg-amber-50/70 dark:bg-amber-900/20 p-4 rounded-2xl border border-amber-200/70 dark:border-amber-700/50 text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Principal Recommended Amount</span>
-                  <span className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
-                    {selectedRequest.principalRecommendedAmount != null ? formatINR(selectedRequest.principalRecommendedAmount) : '—'}
-                  </span>
+            <div className="space-y-4">
+              {/* SECTION 1: REQUEST INFORMATION */}
+              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                  Request Information
+                </h4>
+                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Field</th>
+                        <th className="p-2.5">Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Request ID</td>
+                        <td className="p-2.5 font-mono text-slate-800 dark:text-white">{selectedRequest.id}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Staff Name</td>
+                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.requester?.name || 'Staff'}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Requested Amount</td>
+                        <td className="p-2.5 font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Request Date</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{new Date(selectedRequest.createdAt).toLocaleString()}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Purpose</td>
+                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.title}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Description</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{selectedRequest.description || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Category</td>
+                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.category}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Priority</td>
+                        <td className="p-2.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            selectedRequest.priority === 'High' ? 'bg-red-100 text-red-700' : selectedRequest.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {selectedRequest.priority || 'Medium'}
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
-                {selectedRequest.principalComment && (
-                  <p className="text-slate-700 dark:text-slate-300 text-xs">
-                    <strong>Principal Remarks:</strong> "{selectedRequest.principalComment}"
-                  </p>
-                )}
-                {selectedRequest.principalActionDate && (
-                  <p className="text-[11px] text-slate-400 text-right">
-                    Edited On: {new Date(selectedRequest.principalActionDate).toLocaleString()}
-                  </p>
-                )}
               </div>
-            )}
 
-            {/* FINANCE RECOMMENDATION DETAILS */}
-            {(selectedRequest.approvedAmount != null || selectedRequest.financeComment) && (
-              <div className="mb-6 bg-emerald-50/70 dark:bg-emerald-900/20 p-4 rounded-2xl border border-emerald-200/70 dark:border-emerald-700/50 text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">Finance Approved Amount</span>
-                  <span className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
-                    {selectedRequest.approvedAmount != null ? formatINR(selectedRequest.approvedAmount) : '—'}
-                  </span>
+              {/* SECTION 2: APPROVAL INFORMATION */}
+              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                  Approval Information
+                </h4>
+                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Field</th>
+                        <th className="p-2.5">Details / Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Principal Recommended Amount</td>
+                        <td className="p-2.5 font-bold text-amber-600">
+                          {selectedRequest.principalRecommendedAmount != null ? formatINR(selectedRequest.principalRecommendedAmount) : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Principal Note</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{selectedRequest.principalComment || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Finance Approved Amount</td>
+                        <td className="p-2.5 font-bold text-emerald-600">
+                          {selectedRequest.approvedAmount != null ? formatINR(selectedRequest.approvedAmount) : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Finance Note</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{selectedRequest.financeComment || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Approved Date</td>
+                        <td className="p-2.5 text-slate-600 dark:text-slate-300">
+                          {selectedRequest.financeActionDate ? new Date(selectedRequest.financeActionDate).toLocaleString() : '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 text-slate-400 font-semibold">Cheque Status</td>
+                        <td className="p-2.5">
+                          {selectedRequest.cheque ? (
+                            <span className="font-bold text-purple-600">
+                              Issued (#{selectedRequest.cheque.chequeNumber} - {selectedRequest.cheque.bankName})
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Not Issued</span>
+                          )}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
-                {selectedRequest.financeComment && (
-                  <p className="text-slate-700 dark:text-slate-300 text-xs">
-                    <strong>Finance Remarks:</strong> "{selectedRequest.financeComment}"
-                  </p>
-                )}
-                {selectedRequest.financeActionDate && (
-                  <p className="text-[11px] text-slate-400 text-right">
-                    Approved On: {new Date(selectedRequest.financeActionDate).toLocaleString()}
-                  </p>
-                )}
               </div>
-            )}
 
-            {/* AUDIT TRAIL TIMELINE */}
-            <div className="mb-6">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-white mb-3 flex items-center gap-1.5"><FiFileText /> Status Audit History</h4>
-              <div className="space-y-3 border-l-2 border-slate-200 dark:border-slate-700 ml-3 pl-4">
-                {selectedRequest.auditLogs && selectedRequest.auditLogs.map((log) => (
-                  <div key={log.id} className="relative">
-                    <span className="absolute -left-[23px] top-1 h-3 w-3 rounded-full bg-primary ring-4 ring-white dark:ring-slate-800"></span>
-                    <p className="text-xs font-bold text-slate-800 dark:text-white">{log.fromStatus ? `${log.fromStatus} → ${log.toStatus}` : log.toStatus}</p>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                      <span>By {log.actor?.name || log.actionRole} ({new Date(log.createdAt).toLocaleString()})</span>
-                      {log.ipAddress && <span>• IP: {log.ipAddress}</span>}
-                    </div>
-                    {log.comment && <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 bg-slate-50 dark:bg-slate-700 p-2 rounded-lg border border-slate-100 dark:border-slate-600 font-mono whitespace-pre-wrap">"{log.comment}"</p>}
-                  </div>
-                ))}
+              {/* SECTION 3: STATUS & AUDIT HISTORY */}
+              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                  Status & Audit History
+                </h4>
+                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Status</th>
+                        <th className="p-2.5">Action</th>
+                        <th className="p-2.5">User</th>
+                        <th className="p-2.5">Remarks</th>
+                        <th className="p-2.5">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                      {selectedRequest.auditLogs && selectedRequest.auditLogs.length > 0 ? (
+                        selectedRequest.auditLogs.map((log) => (
+                          <tr key={log.id}>
+                            <td className="p-2.5">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                {log.toStatus}
+                              </span>
+                            </td>
+                            <td className="p-2.5 text-slate-700 dark:text-slate-200 font-semibold">
+                              {log.fromStatus ? `${log.fromStatus} → ${log.toStatus}` : 'Submitted'}
+                            </td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300">
+                              {log.actor?.name || log.actionRole || 'System'}
+                            </td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                              {log.comment || '—'}
+                            </td>
+                            <td className="p-2.5 text-slate-400 text-[11px] whitespace-nowrap">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan="5" className="p-3 text-center text-slate-400">No audit logs available</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 

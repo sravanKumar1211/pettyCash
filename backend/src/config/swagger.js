@@ -3,7 +3,8 @@ const swaggerSpec = {
   info: {
     title: 'Petty Cash Management System API',
     version: '1.0.0',
-    description: 'REST API documentation for the Petty Cash Management System (Phase 2 - Full Workflow).',
+    description:
+      'REST API documentation for the Petty Cash Management System (Phase 2 - Full Workflow).',
   },
   servers: [
     {

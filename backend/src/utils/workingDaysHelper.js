@@ -13,7 +13,7 @@ export const isHoliday = (date, holidaySet = new Set()) => {
 export const getDatabaseHolidaysSet = async () => {
   try {
     const holidays = await Holiday.findAll({ attributes: ['holidayDate'] });
-    return new Set(holidays.map(h => h.holidayDate));
+    return new Set(holidays.map((h) => h.holidayDate));
   } catch (err) {
     return new Set();
   }
@@ -39,7 +39,7 @@ export const countWorkingDays = (startDate, endDate = new Date(), holidaySet = n
 
 export const isWorkingDaysExpired = async (startDate, limitDays = 4, holidaySet = null) => {
   if (!startDate) return false;
-  const set = holidaySet || await getDatabaseHolidaysSet();
+  const set = holidaySet || (await getDatabaseHolidaysSet());
   const elapsed = countWorkingDays(startDate, new Date(), set);
   return elapsed >= limitDays;
 };

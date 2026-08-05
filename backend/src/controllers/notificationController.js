@@ -15,10 +15,7 @@ class NotificationController {
 
       if (search && search.trim() !== '') {
         const query = `%${search.trim()}%`;
-        whereClause[Op.or] = [
-          { title: { [Op.like]: query } },
-          { message: { [Op.like]: query } },
-        ];
+        whereClause[Op.or] = [{ title: { [Op.like]: query } }, { message: { [Op.like]: query } }];
       }
 
       const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);

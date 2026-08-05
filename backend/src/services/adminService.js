@@ -1,5 +1,14 @@
 import { Op } from 'sequelize';
-import { User, Category, Holiday, SystemSetting, PettyCashRequest, RequestAuditLog, Wallet, sequelize } from '../models/index.js';
+import {
+  User,
+  Category,
+  Holiday,
+  SystemSetting,
+  PettyCashRequest,
+  RequestAuditLog,
+  Wallet,
+  sequelize,
+} from '../models/index.js';
 import { REQUEST_STATUS } from '../utils/stateMachine.js';
 import cacheService from './cacheService.js';
 import logger from '../utils/logger.js';
@@ -13,10 +22,7 @@ class AdminService {
 
     if (search && search.trim() !== '') {
       const query = `%${search.trim()}%`;
-      where[Op.or] = [
-        { name: { [Op.like]: query } },
-        { email: { [Op.like]: query } },
-      ];
+      where[Op.or] = [{ name: { [Op.like]: query } }, { email: { [Op.like]: query } }];
     }
 
     return User.findAll({
@@ -31,7 +37,10 @@ class AdminService {
       ...userData,
       isVerified: true, // Admin created users default to verified
     });
-    await Wallet.findOrCreate({ where: { userId: user.id }, defaults: { userId: user.id, balance: 0.00 } });
+    await Wallet.findOrCreate({
+      where: { userId: user.id },
+      defaults: { userId: user.id, balance: 0.0 },
+    });
     return user;
   }
 

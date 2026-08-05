@@ -6,7 +6,12 @@ class ExpenseController {
     try {
       const files = req.files || {};
       const result = await expenseService.createExpense(req.user, req.body, files);
-      return ApiResponse.success(res, 'Expense entry recorded and wallet balance updated.', result, 201);
+      return ApiResponse.success(
+        res,
+        'Expense entry recorded and wallet balance updated.',
+        result,
+        201
+      );
     } catch (error) {
       next(error);
     }
@@ -23,7 +28,7 @@ class ExpenseController {
 
   async getExpenseStats(req, res, next) {
     try {
-      const stats = await expenseService.getExpenseStats(req.user.id, req.user.role);
+      const stats = await expenseService.getExpenseStats(req.user.id, req.user.role, req.query);
       return ApiResponse.success(res, 'Expense statistics compiled successfully.', stats);
     } catch (error) {
       next(error);

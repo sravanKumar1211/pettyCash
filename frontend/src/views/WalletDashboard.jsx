@@ -185,6 +185,7 @@ const WalletDashboard = () => {
 
       fetchStats();
       fetchExpensesList();
+      window.dispatchEvent(new Event('wallet-updated'));
     } catch (err) {
       setFormError(err.response?.data?.message || 'Failed to record expense entry.');
     }
@@ -209,7 +210,7 @@ const WalletDashboard = () => {
         )}
       </div>
 
-      {/* 20% LOW BALANCE ALERT BANNER */}
+      {/* LOW BALANCE ALERT BANNER */}
       {stats?.isLowBalance && (
         <div className="p-4 rounded-2xl bg-amber-500/10 border-2 border-amber-500/30 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -217,9 +218,9 @@ const WalletDashboard = () => {
               <FiAlertTriangle />
             </div>
             <div>
-              <h4 className="font-bold text-sm">20% Low Wallet Balance Warning!</h4>
+              <h4 className="font-bold text-sm">Low Wallet Balance Warning!</h4>
               <p className="text-xs text-amber-800">
-                Your wallet balance ({formatINR(stats?.walletBalance)}) has fallen below 20% of your total credited funds ({formatINR(stats?.totalCredited)}). Please submit a new cash request to replenish.
+                Your current wallet balance ({formatINR(stats?.walletBalance)}) is below the low balance threshold ({formatINR(stats?.lowBalanceThresholdAmount || 5000)}). Please submit a new cash request to replenish.
               </p>
             </div>
           </div>

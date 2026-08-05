@@ -40,22 +40,21 @@ const __dirname = path.dirname(__filename);
 const app = express();
 
 // Log requests using winston via morgan stream
-const morganMiddleware = morgan(
-  ':method :url :status :res[content-length] - :response-time ms',
-  {
-    stream: {
-      write: (message) => logger.info(message.trim()),
-    },
-  }
-);
+const morganMiddleware = morgan(':method :url :status :res[content-length] - :response-time ms', {
+  stream: {
+    write: (message) => logger.info(message.trim()),
+  },
+});
 app.use(morganMiddleware);
 
 // Security & utility middlewares
 app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(cors({
-  origin: env.CLIENT_URL,
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: env.CLIENT_URL,
+    credentials: true,
+  })
+);
 app.use(compression());
 app.use(cookieParser());
 app.use(express.json());
@@ -63,8 +62,6 @@ app.use(express.urlencoded({ extended: true }));
 
 // Serve static uploads directory for document/receipt fallback files
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
-
-
 
 // Swagger Documentation Route
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
@@ -88,14 +85,18 @@ app.use((req, res) => {
 // Global Error Handler
 app.use(errorHandler);
 
+import http from 'http';
+import { initSocket } from './config/socket.js';
+
 // Boot server
 const PORT = env.PORT;
-let server;
+const server = http.createServer(app);
+initSocket(server);
 
 const boot = async () => {
   try {
     await initializeDatabase();
-    server = app.listen(PORT, () => {
+    server.listen(PORT, () => {
       logger.info(`🚀 Server running in ${env.NODE_ENV} mode on port ${PORT}`);
       logger.info(`📖 Swagger documentation available at http://localhost:${PORT}/api/docs`);
     });

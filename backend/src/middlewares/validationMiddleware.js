@@ -7,7 +7,7 @@ const validate = (schema) => {
       next();
     } catch (error) {
       if (error.errors) {
-        const formattedErrors = error.errors.map(err => ({
+        const formattedErrors = error.errors.map((err) => ({
           field: err.path.join('.'),
           message: err.message,
         }));

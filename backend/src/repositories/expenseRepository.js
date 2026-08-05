@@ -8,9 +8,7 @@ class ExpenseRepository {
 
   async findById(id) {
     return ExpenseEntry.findByPk(id, {
-      include: [
-        { model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] },
-      ],
+      include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] }],
     });
   }
 
@@ -47,10 +45,7 @@ class ExpenseRepository {
 
     if (search && search.trim() !== '') {
       const query = `%${search.trim()}%`;
-      whereClause[Op.or] = [
-        { title: { [Op.like]: query } },
-        { vendor: { [Op.like]: query } },
-      ];
+      whereClause[Op.or] = [{ title: { [Op.like]: query } }, { vendor: { [Op.like]: query } }];
     }
 
     const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);
@@ -60,9 +55,7 @@ class ExpenseRepository {
 
     const { rows, count } = await ExpenseEntry.findAndCountAll({
       where: whereClause,
-      include: [
-        { model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] },
-      ],
+      include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] }],
       order: [[sortField, sortOrder]],
       limit: parseInt(limit),
       offset,

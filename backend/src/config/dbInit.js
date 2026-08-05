@@ -20,7 +20,10 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Principal user: ${principalEmail}`);
     }
-    await Wallet.findOrCreate({ where: { userId: principal.id }, defaults: { userId: principal.id, balance: 0.00 } });
+    await Wallet.findOrCreate({
+      where: { userId: principal.id },
+      defaults: { userId: principal.id, balance: 0.0 },
+    });
 
     // Seed default Finance Head user
     const financeEmail = 'finance@pettycash.com';
@@ -35,7 +38,10 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Finance Head user: ${financeEmail}`);
     }
-    await Wallet.findOrCreate({ where: { userId: finance.id }, defaults: { userId: finance.id, balance: 0.00 } });
+    await Wallet.findOrCreate({
+      where: { userId: finance.id },
+      defaults: { userId: finance.id, balance: 0.0 },
+    });
 
     // Seed default Staff user
     const staffEmail = 'staff@pettycash.com';
@@ -50,16 +56,43 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Staff user: ${staffEmail}`);
     }
-    await Wallet.findOrCreate({ where: { userId: staff.id }, defaults: { userId: staff.id, balance: 250.00 } });
+    await Wallet.findOrCreate({
+      where: { userId: staff.id },
+      defaults: { userId: staff.id, balance: 250.0 },
+    });
 
     // Seed default Categories
     const defaultCategories = [
-      { name: 'Office Supplies', code: 'OFFICE_SUPPLIES', description: 'Stationery, paper, toner, and printing supplies' },
-      { name: 'Travel & Transport', code: 'TRAVEL_TRANSPORT', description: 'Taxi, fuel, parking, and transit fares' },
-      { name: 'Meals & Food', code: 'MEALS_FOOD', description: 'Client entertainment, team lunches, and catering' },
-      { name: 'Maintenance', code: 'MAINTENANCE', description: 'Repairs, hardware fixes, and cleaning services' },
-      { name: 'Utilities', code: 'UTILITIES', description: 'Electricity, water, and internet bills' },
-      { name: 'Subscriptions', code: 'SUBSCRIPTIONS', description: 'Software tools, licenses, and cloud services' },
+      {
+        name: 'Office Supplies',
+        code: 'OFFICE_SUPPLIES',
+        description: 'Stationery, paper, toner, and printing supplies',
+      },
+      {
+        name: 'Travel & Transport',
+        code: 'TRAVEL_TRANSPORT',
+        description: 'Taxi, fuel, parking, and transit fares',
+      },
+      {
+        name: 'Meals & Food',
+        code: 'MEALS_FOOD',
+        description: 'Client entertainment, team lunches, and catering',
+      },
+      {
+        name: 'Maintenance',
+        code: 'MAINTENANCE',
+        description: 'Repairs, hardware fixes, and cleaning services',
+      },
+      {
+        name: 'Utilities',
+        code: 'UTILITIES',
+        description: 'Electricity, water, and internet bills',
+      },
+      {
+        name: 'Subscriptions',
+        code: 'SUBSCRIPTIONS',
+        description: 'Software tools, licenses, and cloud services',
+      },
       { name: 'Others', code: 'OTHERS', description: 'Miscellaneous unclassified expenses' },
     ];
 
@@ -72,9 +105,21 @@ const initializeDatabase = async () => {
 
     // Seed default System Settings
     const defaultSettings = [
-      { key: 'FINANCE_EXPIRY_WORKING_DAYS', value: '4', description: 'Working days before Finance review auto-expires back to Principal' },
-      { key: 'LOW_BALANCE_THRESHOLD_PERCENT', value: '20', description: 'Percentage of total credit triggering Low Balance Alert' },
-      { key: 'ALLOW_STAFF_REGISTRATION', value: 'true', description: 'Enable public staff user self-registration' },
+      {
+        key: 'FINANCE_EXPIRY_WORKING_DAYS',
+        value: '4',
+        description: 'Working days before Finance review auto-expires back to Principal',
+      },
+      {
+        key: 'LOW_BALANCE_THRESHOLD_AMOUNT',
+        value: '5000',
+        description: 'Wallet Alert Threshold amount (₹) triggering Low Balance Alert',
+      },
+      {
+        key: 'ALLOW_STAFF_REGISTRATION',
+        value: 'true',
+        description: 'Enable public staff user self-registration',
+      },
     ];
 
     for (const set of defaultSettings) {
@@ -88,12 +133,11 @@ const initializeDatabase = async () => {
     const pool = await CashPool.findOne();
     if (!pool) {
       await CashPool.create({
-        balance: 10000.00,
+        balance: 10000.0,
         lastReplenishedAt: new Date(),
       });
       logger.info('💵 Seeded default Cash Pool with balance 10,000.00');
     }
-
   } catch (error) {
     logger.error('❌ Database initialization and seeding failed:', error);
     throw error;

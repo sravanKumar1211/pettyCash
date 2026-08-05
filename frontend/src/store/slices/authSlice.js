@@ -37,3 +37,4 @@ export const { setCredentials, updateUser, logout, setLoading, setError } = auth
 export default authSlice.reducer;
 export const selectCurrentUser = (state) => state.auth.user;
 export const selectCurrentToken = (state) => state.auth.token;
+export const selectToken = (state) => state.auth.token;

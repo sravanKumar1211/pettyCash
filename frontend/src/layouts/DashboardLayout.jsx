@@ -1,12 +1,77 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { selectCurrentUser, logout } from '../store/slices/authSlice';
+import { selectCurrentUser, selectToken, logout } from '../store/slices/authSlice';
 import { Navigate, Outlet, NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiHome, FiUser, FiLogOut, FiMenu, FiX, FiCreditCard, FiBarChart2, FiBell, FiSettings } from 'react-icons/fi';
 import NotificationCenter from '../components/NotificationCenter';
 import api from '../services/api';
-import { requestFcmToken, onForegroundMessage } from '../firebase/firebase';
+import { connectSocket, disconnectSocket, getSocket } from '../services/socket';
+import { formatINR } from '../utils/currencyFormatter';
+
+// Standalone Isolated Sidebar Wallet Balance Component
+const SidebarWalletWidget = () => {
+  const user = useSelector(selectCurrentUser);
+  const token = useSelector(selectToken);
+  const [walletBalance, setWalletBalance] = useState(0);
+
+  const fetchWalletBalance = async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('/users/wallet');
+      setWalletBalance(res.data.data?.balance || 0);
+    } catch (err) {
+      console.error('Failed to fetch sidebar wallet balance:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    fetchWalletBalance();
+
+    const socket = getSocket();
+    const handleWalletUpdate = () => fetchWalletBalance();
+
+    if (socket) {
+      socket.on('wallet_updated', handleWalletUpdate);
+      socket.on('notification', handleWalletUpdate);
+    }
+    window.addEventListener('wallet-updated', handleWalletUpdate);
+
+    return () => {
+      window.removeEventListener('wallet-updated', handleWalletUpdate);
+      if (socket) {
+        socket.off('wallet_updated', handleWalletUpdate);
+        socket.off('notification', handleWalletUpdate);
+      }
+    };
+  }, [user, token]);
+
+  const isLowBalance = parseFloat(walletBalance || 0) <= 5000;
+
+  return (
+    <div className={`mb-3 p-3 rounded-xl border transition-all ${
+      isLowBalance
+        ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+        : 'bg-white/10 border-white/15 text-slate-200'
+    }`}>
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] font-medium text-slate-300">Current Wallet Balance</p>
+        {isLowBalance && (
+          <span className="text-[10px] font-bold text-amber-300 bg-amber-950/60 px-1.5 py-0.5 rounded animate-pulse">
+            ⚠ Low Wallet
+          </span>
+        )}
+      </div>
+      <p className="text-base font-extrabold text-secondary mt-0.5">{formatINR(walletBalance || 0)}</p>
+      {isLowBalance && (
+        <p className="text-[10px] text-amber-200/80 mt-1">
+          Threshold: <strong>₹5,000</strong>
+        </p>
+      )}
+    </div>
+  );
+};
 
 // Memoized Desktop Sidebar Component
 const DesktopSidebar = React.memo(({ user, navItems, handleLogout }) => {
@@ -42,6 +107,9 @@ const DesktopSidebar = React.memo(({ user, navItems, handleLogout }) => {
       </nav>
 
       <div className="mt-auto border-t border-white/10 pt-4">
+        {/* ISOLATED WALLET WIDGET */}
+        <SidebarWalletWidget />
+
         <div className="mb-4">
           <p className="text-sm font-semibold truncate">{user.name}</p>
           <span className="text-xs text-secondary font-medium uppercase tracking-wider">{user.role}</span>
@@ -62,12 +130,12 @@ DesktopSidebar.displayName = 'DesktopSidebar';
 
 const DashboardLayout = () => {
   const user = useSelector(selectCurrentUser);
+  const token = useSelector(selectToken);
   const dispatch = useDispatch();
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [currentFcmToken, setCurrentFcmToken] = useState(null);
 
   const fetchUnreadCount = async () => {
     if (!user) return;
@@ -80,34 +148,25 @@ const DashboardLayout = () => {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !token) return;
 
     fetchUnreadCount();
-    const interval = setInterval(fetchUnreadCount, 30000);
 
-    // Request FCM Token on app load
-    requestFcmToken().then((token) => {
-      if (token) {
-        setCurrentFcmToken(token);
-        api.post('/notifications/fcm-token', {
-          fcmToken: token,
-          deviceName: navigator.userAgent,
-          browser: 'Web Browser',
-          platform: navigator.platform,
-        }).catch((err) => console.warn('Failed to register FCM token:', err));
-      }
-    });
+    // Socket.IO Real-time Connection
+    const socket = connectSocket(token);
 
-    // Register foreground notification listener
-    const unsubscribe = onForegroundMessage(() => {
-      fetchUnreadCount();
-    });
+    if (socket) {
+      socket.on('notification', () => {
+        fetchUnreadCount();
+      });
+    }
 
     return () => {
-      clearInterval(interval);
-      unsubscribe();
+      if (socket) {
+        socket.off('notification');
+      }
     };
-  }, [user]);
+  }, [user, token]);
 
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -115,10 +174,11 @@ const DashboardLayout = () => {
 
   const handleLogout = async () => {
     try {
-      await api.post('/auth/logout', { fcmToken: currentFcmToken });
+      await api.post('/auth/logout');
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
+      disconnectSocket();
       dispatch(logout());
     }
   };
@@ -138,7 +198,7 @@ const DashboardLayout = () => {
   return (
     <div className="min-h-screen bg-appBg flex flex-col md:flex-row transition-colors duration-200">
       {/* Sidebar - Desktop (Memoized) */}
-      <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} />
+      <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} walletBalance={walletBalance} />
 
       {/* Top navbar for Mobile */}
       <header className="flex md:hidden items-center justify-between bg-primary text-white p-4 shadow-md">
@@ -215,6 +275,9 @@ const DashboardLayout = () => {
               </nav>
 
               <div className="mt-auto border-t border-white/10 pt-4">
+                {/* ISOLATED WALLET WIDGET MOBILE */}
+                <SidebarWalletWidget />
+
                 <div className="mb-4">
                   <p className="text-sm font-semibold truncate">{user.name}</p>
                   <span className="text-xs text-secondary font-medium uppercase tracking-wider">{user.role}</span>
@@ -254,7 +317,7 @@ const DashboardLayout = () => {
             </button>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              API Connected
+              Socket.IO Connected
             </span>
           </div>
         </header>

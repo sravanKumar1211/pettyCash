@@ -1,8 +1,19 @@
-import { sequelize, PettyCashRequest, RequestAuditLog, Cheque, User, Notification } from '../models/index.js';
+import { Op } from 'sequelize';
+import {
+  sequelize,
+  PettyCashRequest,
+  RequestAuditLog,
+  Cheque,
+  User,
+  Notification,
+  ExpenseEntry,
+} from '../models/index.js';
 import requestRepository from '../repositories/requestRepository.js';
 import transactionRepository from '../repositories/transactionRepository.js';
 import walletRepository from '../repositories/walletRepository.js';
+import cacheService from './cacheService.js';
 import queueService from './queueService.js';
+import { notifyAllWalletUpdate } from '../config/socket.js';
 import { REQUEST_STATUS, validateStateTransition } from '../utils/stateMachine.js';
 import checkFinanceExpirations from '../workers/financeExpiryWorker.js';
 
@@ -11,35 +22,45 @@ class RequestService {
     const t = await sequelize.transaction();
     try {
       const requestedAmount = parseFloat(requestData.amount);
-      const request = await PettyCashRequest.create({
-        ...requestData,
-        userId,
-        requestedAmount,
-        approvedAmount: null,
-        priority: requestData.priority || 'Medium',
-        difference: 0.00,
-        status: REQUEST_STATUS.SUBMITTED,
-      }, { transaction: t });
-
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: null,
-        toStatus: REQUEST_STATUS.SUBMITTED,
-        actionBy: userId,
-        actionRole: 'Staff',
-        comment: 'Initial cash request submission.',
-        approvedAmount: null,
-        newValue: {
-          title: request.title,
-          description: request.description,
+      const request = await PettyCashRequest.create(
+        {
+          ...requestData,
+          userId,
           requestedAmount,
-          priority: request.priority,
+          approvedAmount: null,
+          priority: requestData.priority || 'Medium',
+          difference: 0.0,
+          status: REQUEST_STATUS.SUBMITTED,
         },
-        ipAddress,
-      }, { transaction: t });
+        { transaction: t }
+      );
+
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: null,
+          toStatus: REQUEST_STATUS.SUBMITTED,
+          actionBy: userId,
+          actionRole: 'Staff',
+          comment: 'Initial cash request submission.',
+          approvedAmount: null,
+          newValue: {
+            title: request.title,
+            description: request.description,
+            requestedAmount,
+            priority: request.priority,
+          },
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return request;
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -71,7 +92,7 @@ class RequestService {
         'WALLET_CREDITED',
         'EXPENSE_SETTLED',
       ];
-      return all.filter(r => financeAllowedStatuses.includes(r.status));
+      return all.filter((r) => financeAllowedStatuses.includes(r.status));
     }
 
     return requestRepository.findAll();
@@ -112,7 +133,11 @@ class RequestService {
     const request = await requestRepository.findById(requestId);
     if (!request) throw new Error('Petty cash request not found');
 
-    if (request.status !== REQUEST_STATUS.SUBMITTED && request.status !== REQUEST_STATUS.EXPIRED_RETURNED && request.status !== REQUEST_STATUS.CLARIFICATION_REQUESTED) {
+    if (
+      request.status !== REQUEST_STATUS.SUBMITTED &&
+      request.status !== REQUEST_STATUS.EXPIRED_RETURNED &&
+      request.status !== REQUEST_STATUS.CLARIFICATION_REQUESTED
+    ) {
       throw new Error('This request has already been processed.');
     }
 
@@ -138,9 +163,15 @@ class RequestService {
         fieldChanges.push('Description');
         changeSummaries.push(`Description: "${request.description}" → "${editData.description}"`);
       }
-      if (editData.requestedAmount && parseFloat(editData.requestedAmount) !== parseFloat(request.principalRecommendedAmount || request.requestedAmount)) {
+      if (
+        editData.requestedAmount &&
+        parseFloat(editData.requestedAmount) !==
+          parseFloat(request.principalRecommendedAmount || request.requestedAmount)
+      ) {
         fieldChanges.push('Principal Recommended Amount');
-        changeSummaries.push(`Principal Recommended Amount: ₹${parseFloat(request.principalRecommendedAmount || request.requestedAmount).toLocaleString('en-IN')} → ₹${parseFloat(editData.requestedAmount).toLocaleString('en-IN')}`);
+        changeSummaries.push(
+          `Principal Recommended Amount: ₹${parseFloat(request.principalRecommendedAmount || request.requestedAmount).toLocaleString('en-IN')} → ₹${parseFloat(editData.requestedAmount).toLocaleString('en-IN')}`
+        );
       }
       if (editData.priority && editData.priority !== request.priority) {
         fieldChanges.push('Priority');
@@ -148,10 +179,14 @@ class RequestService {
       }
       if (editData.comment && editData.comment !== request.principalComment) {
         fieldChanges.push('Remarks');
-        changeSummaries.push(`Remarks: "${request.principalComment || 'None'}" → "${editData.comment}"`);
+        changeSummaries.push(
+          `Remarks: "${request.principalComment || 'None'}" → "${editData.comment}"`
+        );
       }
 
-      const newRecommendedAmount = editData.requestedAmount ? parseFloat(editData.requestedAmount) : request.principalRecommendedAmount;
+      const newRecommendedAmount = editData.requestedAmount
+        ? parseFloat(editData.requestedAmount)
+        : request.principalRecommendedAmount;
 
       // Keep original requestedAmount UNMUTATED
       const updateData = {
@@ -175,33 +210,46 @@ class RequestService {
         principalComment: updated.principalComment,
       };
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: request.status, // Stays in Pending Principal Approval
-        actionBy: principalUser.id,
-        actionRole: 'Principal',
-        comment: editData.comment ? `Principal Edit: ${editData.comment}` : `Principal modified fields: ${fieldChanges.join(', ')}`,
-        approvedAmount: null,
-        oldValue,
-        newValue,
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: request.status, // Stays in Pending Principal Approval
+          actionBy: principalUser.id,
+          actionRole: 'Principal',
+          comment: editData.comment
+            ? `Principal Edit: ${editData.comment}`
+            : `Principal modified fields: ${fieldChanges.join(', ')}`,
+          approvedAmount: null,
+          oldValue,
+          newValue,
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
       // Notify Staff with title: "Your request has been modified by the Principal."
-      const changeDetailsText = changeSummaries.length > 0 ? changeSummaries.join('\n') : 'Details modified by Principal.';
+      const changeDetailsText =
+        changeSummaries.length > 0 ? changeSummaries.join('\n') : 'Details modified by Principal.';
       const remarksPart = editData.comment ? `\nRemarks: "${editData.comment}"` : '';
 
-      await Notification.create({
-        userId: request.userId,
-        title: 'Your request has been modified by the Principal.',
-        message: `Your petty cash request "${request.title}" has been modified by the Principal.\n\nModified details:\n${changeDetailsText}${remarksPart}`,
-        type: 'WORKFLOW',
-        metadata: { requestId: request.id, modifiedFields: fieldChanges, oldValue, newValue },
-      }, { transaction: t });
+      await Notification.create(
+        {
+          userId: request.userId,
+          title: 'Your request has been modified by the Principal.',
+          message: `Your petty cash request "${request.title}" has been modified by the Principal.\n\nModified details:\n${changeDetailsText}${remarksPart}`,
+          type: 'WORKFLOW',
+          metadata: { requestId: request.id, modifiedFields: fieldChanges, oldValue, newValue },
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -217,11 +265,28 @@ class RequestService {
     }
   }
 
-  async principalReview(principalUser, requestId, { status, approvedAmount, comment, clarificationQuestion }, ipAddress = null) {
+  async principalReview(
+    principalUser,
+    requestId,
+    { status, approvedAmount, comment, clarificationQuestion },
+    ipAddress = null
+  ) {
     const request = await requestRepository.findById(requestId);
     if (!request) throw new Error('Petty cash request not found');
 
-    if (['APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'REJECTED_PRINCIPAL', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(request.status)) {
+    if (
+      [
+        'APPROVED_PRINCIPAL',
+        'PARTIAL_APPROVED_PRINCIPAL',
+        'REJECTED_PRINCIPAL',
+        'APPROVED_FINANCE',
+        'PARTIAL_APPROVED_FINANCE',
+        'REJECTED_FINANCE',
+        'CHEQUE_ISSUED',
+        'WALLET_CREDITED',
+        'EXPENSE_SETTLED',
+      ].includes(request.status)
+    ) {
       throw new Error('This request has already been processed.');
     }
 
@@ -229,15 +294,23 @@ class RequestService {
 
     const t = await sequelize.transaction();
     try {
-      const oldValue = { status: request.status, approvedAmount: request.approvedAmount, principalComment: request.principalComment };
-      const finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.principalRecommendedAmount || request.requestedAmount);
+      const oldValue = {
+        status: request.status,
+        approvedAmount: request.approvedAmount,
+        principalComment: request.principalComment,
+      };
+      const finalAmount = approvedAmount
+        ? parseFloat(approvedAmount)
+        : parseFloat(request.principalRecommendedAmount || request.requestedAmount);
 
       const updateData = {
         status,
         principalId: principalUser.id,
         principalComment: comment || null,
         principalActionDate: new Date(),
-        principalRecommendedAmount: request.principalRecommendedAmount || (approvedAmount ? parseFloat(approvedAmount) : null),
+        principalRecommendedAmount:
+          request.principalRecommendedAmount ||
+          (approvedAmount ? parseFloat(approvedAmount) : null),
         approvedAmount: finalAmount,
       };
 
@@ -248,53 +321,76 @@ class RequestService {
 
       const updated = await request.update(updateData, { transaction: t });
 
-      const newValue = { status: updated.status, approvedAmount: updated.approvedAmount, principalComment: updated.principalComment };
+      const newValue = {
+        status: updated.status,
+        approvedAmount: updated.approvedAmount,
+        principalComment: updated.principalComment,
+      };
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: status,
-        actionBy: principalUser.id,
-        actionRole: 'Principal',
-        comment: comment || clarificationQuestion || null,
-        approvedAmount: finalAmount,
-        oldValue,
-        newValue,
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: status,
+          actionBy: principalUser.id,
+          actionRole: 'Principal',
+          comment: comment || clarificationQuestion || null,
+          approvedAmount: finalAmount,
+          oldValue,
+          newValue,
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
       // Notifications logic: Send to Finance Head ONLY after Principal Approval
-      if (status === REQUEST_STATUS.APPROVED_PRINCIPAL || status === REQUEST_STATUS.PARTIAL_APPROVED_PRINCIPAL) {
+      if (
+        status === REQUEST_STATUS.APPROVED_PRINCIPAL ||
+        status === REQUEST_STATUS.PARTIAL_APPROVED_PRINCIPAL
+      ) {
         const financeUsers = await User.findAll({ where: { role: 'Finance Head' } });
         for (const fUser of financeUsers) {
-          await Notification.create({
-            userId: fUser.id,
-            title: 'Petty Cash Request Awaiting Approval',
-            message: 'A new petty cash request is awaiting your approval.',
-            type: 'WORKFLOW',
-            metadata: { requestId: request.id },
-          }, { transaction: t });
+          await Notification.create(
+            {
+              userId: fUser.id,
+              title: 'Petty Cash Request Awaiting Approval',
+              message: 'A new petty cash request is awaiting your approval.',
+              type: 'WORKFLOW',
+              metadata: { requestId: request.id },
+            },
+            { transaction: t }
+          );
         }
 
-        await Notification.create({
-          userId: request.userId,
-          title: 'Request Approved by Principal',
-          message: `Your petty cash request "${request.title}" was approved by the Principal and forwarded to Finance.`,
-          type: 'WORKFLOW',
-          metadata: { requestId: request.id },
-        }, { transaction: t });
+        await Notification.create(
+          {
+            userId: request.userId,
+            title: 'Request Approved by Principal',
+            message: `Your petty cash request "${request.title}" was approved by the Principal and forwarded to Finance.`,
+            type: 'WORKFLOW',
+            metadata: { requestId: request.id },
+          },
+          { transaction: t }
+        );
       } else if (status === REQUEST_STATUS.REJECTED_PRINCIPAL) {
-        await Notification.create({
-          userId: request.userId,
-          title: 'Request Rejected by Principal',
-          message: `Your petty cash request "${request.title}" was rejected by the Principal. Remarks: ${comment || 'None'}`,
-          type: 'WORKFLOW',
-          metadata: { requestId: request.id },
-        }, { transaction: t });
+        await Notification.create(
+          {
+            userId: request.userId,
+            title: 'Request Rejected by Principal',
+            message: `Your petty cash request "${request.title}" was rejected by the Principal. Remarks: ${comment || 'None'}`,
+            type: 'WORKFLOW',
+            metadata: { requestId: request.id },
+          },
+          { transaction: t }
+        );
       }
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -314,7 +410,11 @@ class RequestService {
     const request = await requestRepository.findById(requestId);
     if (!request) throw new Error('Petty cash request not found');
 
-    if (!['APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'EXPIRED_RETURNED'].includes(request.status)) {
+    if (
+      !['APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'EXPIRED_RETURNED'].includes(
+        request.status
+      )
+    ) {
       throw new Error('This request has already been processed.');
     }
 
@@ -324,7 +424,11 @@ class RequestService {
       const newApprovedAmount = parseFloat(editData.approvedAmount);
       const diff = parseFloat(request.requestedAmount) - newApprovedAmount;
 
-      const oldValue = { approvedAmount: request.approvedAmount, difference: request.difference, financeComment: request.financeComment };
+      const oldValue = {
+        approvedAmount: request.approvedAmount,
+        difference: request.difference,
+        financeComment: request.financeComment,
+      };
 
       const updateData = {
         approvedAmount: newApprovedAmount,
@@ -335,31 +439,47 @@ class RequestService {
 
       const updated = await request.update(updateData, { transaction: t });
 
-      const newValue = { approvedAmount: updated.approvedAmount, difference: updated.difference, financeComment: updated.financeComment };
+      const newValue = {
+        approvedAmount: updated.approvedAmount,
+        difference: updated.difference,
+        financeComment: updated.financeComment,
+      };
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: request.status,
-        actionBy: financeUser.id,
-        actionRole: 'Finance Head',
-        comment: editData.comment ? `Finance Edit: ${editData.comment}` : `Finance updated approved amount from ₹${oldAmount.toLocaleString('en-IN')} to ₹${newApprovedAmount.toLocaleString('en-IN')}`,
-        approvedAmount: newApprovedAmount,
-        oldValue,
-        newValue,
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: request.status,
+          actionBy: financeUser.id,
+          actionRole: 'Finance Head',
+          comment: editData.comment
+            ? `Finance Edit: ${editData.comment}`
+            : `Finance updated approved amount from ₹${oldAmount.toLocaleString('en-IN')} to ₹${newApprovedAmount.toLocaleString('en-IN')}`,
+          approvedAmount: newApprovedAmount,
+          oldValue,
+          newValue,
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
-      await Notification.create({
-        userId: request.userId,
-        title: 'Approved Amount Modified',
-        message: `Finance has modified the approved amount for your request "${request.title}" from ₹${oldAmount.toLocaleString('en-IN')} to ₹${newApprovedAmount.toLocaleString('en-IN')}.`,
-        type: 'WORKFLOW',
-        metadata: { requestId: request.id },
-      }, { transaction: t });
+      await Notification.create(
+        {
+          userId: request.userId,
+          title: 'Approved Amount Modified',
+          message: `Finance has modified the approved amount for your request "${request.title}" from ₹${oldAmount.toLocaleString('en-IN')} to ₹${newApprovedAmount.toLocaleString('en-IN')}.`,
+          type: 'WORKFLOW',
+          metadata: { requestId: request.id },
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return updated;
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -367,11 +487,25 @@ class RequestService {
     }
   }
 
-  async financeReview(financeUser, requestId, { status, approvedAmount, comment, clarificationQuestion }, ipAddress = null) {
+  async financeReview(
+    financeUser,
+    requestId,
+    { status, approvedAmount, comment, clarificationQuestion },
+    ipAddress = null
+  ) {
     const request = await requestRepository.findById(requestId);
     if (!request) throw new Error('Petty cash request not found');
 
-    if (['APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(request.status)) {
+    if (
+      [
+        'APPROVED_FINANCE',
+        'PARTIAL_APPROVED_FINANCE',
+        'REJECTED_FINANCE',
+        'CHEQUE_ISSUED',
+        'WALLET_CREDITED',
+        'EXPENSE_SETTLED',
+      ].includes(request.status)
+    ) {
       throw new Error('This request has already been processed.');
     }
 
@@ -379,9 +513,18 @@ class RequestService {
 
     const t = await sequelize.transaction();
     try {
-      const oldValue = { status: request.status, approvedAmount: request.approvedAmount, difference: request.difference, financeComment: request.financeComment };
+      const oldValue = {
+        status: request.status,
+        approvedAmount: request.approvedAmount,
+        difference: request.difference,
+        financeComment: request.financeComment,
+      };
       const requestedAmt = parseFloat(request.requestedAmount);
-      let finalAmount = approvedAmount ? parseFloat(approvedAmount) : parseFloat(request.approvedAmount || request.principalRecommendedAmount || request.requestedAmount);
+      let finalAmount = approvedAmount
+        ? parseFloat(approvedAmount)
+        : parseFloat(
+            request.approvedAmount || request.principalRecommendedAmount || request.requestedAmount
+          );
 
       let targetStatus = status;
       if (status === REQUEST_STATUS.APPROVED_FINANCE && finalAmount < requestedAmt) {
@@ -406,57 +549,81 @@ class RequestService {
 
       const updated = await request.update(updateData, { transaction: t });
 
-      const newValue = { status: updated.status, approvedAmount: updated.approvedAmount, difference: updated.difference, financeComment: updated.financeComment };
+      const newValue = {
+        status: updated.status,
+        approvedAmount: updated.approvedAmount,
+        difference: updated.difference,
+        financeComment: updated.financeComment,
+      };
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: targetStatus,
-        actionBy: financeUser.id,
-        actionRole: 'Finance Head',
-        comment: comment || clarificationQuestion || null,
-        approvedAmount: finalAmount,
-        oldValue,
-        newValue,
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: targetStatus,
+          actionBy: financeUser.id,
+          actionRole: 'Finance Head',
+          comment: comment || clarificationQuestion || null,
+          approvedAmount: finalAmount,
+          oldValue,
+          newValue,
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
-      if (targetStatus === REQUEST_STATUS.APPROVED_FINANCE || targetStatus === REQUEST_STATUS.PARTIAL_APPROVED_FINANCE) {
+      if (
+        targetStatus === REQUEST_STATUS.APPROVED_FINANCE ||
+        targetStatus === REQUEST_STATUS.PARTIAL_APPROVED_FINANCE
+      ) {
         const principalId = request.principalId;
         const notifyPrincipalIds = new Set();
         if (principalId) notifyPrincipalIds.add(principalId);
         const principals = await User.findAll({ where: { role: 'Principal' } });
-        principals.forEach(p => notifyPrincipalIds.add(p.id));
+        principals.forEach((p) => notifyPrincipalIds.add(p.id));
 
         for (const pId of notifyPrincipalIds) {
-          await Notification.create({
-            userId: pId,
-            title: 'Request Approved by Finance',
-            message: `Petty cash request "${request.title}" was approved by Finance for ₹${finalAmount.toLocaleString('en-IN')}. Awaiting Cheque Issuance.`,
-            type: 'WORKFLOW',
-            metadata: { requestId: request.id },
-          }, { transaction: t });
+          await Notification.create(
+            {
+              userId: pId,
+              title: 'Request Approved by Finance',
+              message: `Petty cash request "${request.title}" was approved by Finance for ₹${finalAmount.toLocaleString('en-IN')}. Awaiting Cheque Issuance.`,
+              type: 'WORKFLOW',
+              metadata: { requestId: request.id },
+            },
+            { transaction: t }
+          );
         }
 
-        await Notification.create({
-          userId: request.userId,
-          title: 'Request Approved by Finance',
-          message: `Your petty cash request "${request.title}" was approved by Finance for ₹${finalAmount.toLocaleString('en-IN')}.`,
-          type: 'WORKFLOW',
-          metadata: { requestId: request.id },
-        }, { transaction: t });
+        await Notification.create(
+          {
+            userId: request.userId,
+            title: 'Request Approved by Finance',
+            message: `Your petty cash request "${request.title}" was approved by Finance for ₹${finalAmount.toLocaleString('en-IN')}.`,
+            type: 'WORKFLOW',
+            metadata: { requestId: request.id },
+          },
+          { transaction: t }
+        );
       } else if (targetStatus === REQUEST_STATUS.REJECTED_FINANCE) {
-        await Notification.create({
-          userId: request.userId,
-          title: 'Request Rejected by Finance',
-          message: `Finance rejected your petty cash request "${request.title}". Remarks: ${comment || 'None'}`,
-          type: 'WORKFLOW',
-          metadata: { requestId: request.id },
-        }, { transaction: t });
+        await Notification.create(
+          {
+            userId: request.userId,
+            title: 'Request Rejected by Finance',
+            message: `Finance rejected your petty cash request "${request.title}". Remarks: ${comment || 'None'}`,
+            type: 'WORKFLOW',
+            metadata: { requestId: request.id },
+          },
+          { transaction: t }
+        );
       }
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
 
       await queueService.addNotificationJob('status-changed', {
         token: `mock-token-${request.userId}`,
@@ -486,27 +653,37 @@ class RequestService {
     try {
       const oldValue = { status: request.status, clarificationAnswer: request.clarificationAnswer };
 
-      const updated = await request.update({
-        status: REQUEST_STATUS.SUBMITTED,
-        clarificationAnswer,
-      }, { transaction: t });
+      const updated = await request.update(
+        {
+          status: REQUEST_STATUS.SUBMITTED,
+          clarificationAnswer,
+        },
+        { transaction: t }
+      );
 
       const newValue = { status: updated.status, clarificationAnswer: updated.clarificationAnswer };
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: REQUEST_STATUS.CLARIFICATION_REQUESTED,
-        toStatus: REQUEST_STATUS.SUBMITTED,
-        actionBy: user.id,
-        actionRole: user.role,
-        comment: `Staff Clarification Answer: ${clarificationAnswer}`,
-        oldValue,
-        newValue,
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: REQUEST_STATUS.CLARIFICATION_REQUESTED,
+          toStatus: REQUEST_STATUS.SUBMITTED,
+          actionBy: user.id,
+          actionRole: user.role,
+          comment: `Staff Clarification Answer: ${clarificationAnswer}`,
+          oldValue,
+          newValue,
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return updated;
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -514,11 +691,19 @@ class RequestService {
     }
   }
 
-  async issueCheque(user, requestId, { chequeNumber, bankName, issueDate, amount, remarks }, ipAddress = null) {
+  async issueCheque(
+    user,
+    requestId,
+    { chequeNumber, bankName, issueDate, amount, remarks },
+    ipAddress = null
+  ) {
     const request = await requestRepository.findById(requestId);
     if (!request) throw new Error('Petty cash request not found');
 
-    if (request.status !== REQUEST_STATUS.APPROVED_FINANCE && request.status !== REQUEST_STATUS.PARTIAL_APPROVED_FINANCE) {
+    if (
+      request.status !== REQUEST_STATUS.APPROVED_FINANCE &&
+      request.status !== REQUEST_STATUS.PARTIAL_APPROVED_FINANCE
+    ) {
       throw new Error('Cheque can only be issued after Finance approval.');
     }
 
@@ -530,43 +715,60 @@ class RequestService {
       const oldValue = { status: request.status, approvedAmount: request.approvedAmount };
 
       // Log transaction
-      await transactionRepository.create({
-        requestId: request.id,
-        type: 'Debit',
-        amount: chequeAmount,
-        description: `Cheque Issued (#${chequeNumber}) for: ${request.title}`,
-        performedBy: user.id,
-      }, t);
+      await transactionRepository.create(
+        {
+          requestId: request.id,
+          type: 'Debit',
+          amount: chequeAmount,
+          description: `Cheque Issued (#${chequeNumber}) for: ${request.title}`,
+          performedBy: user.id,
+        },
+        t
+      );
 
       // Create Cheque record
-      const cheque = await Cheque.create({
-        requestId: request.id,
-        chequeNumber,
-        bankName,
-        issueDate: issueDate || new Date(),
-        amount: chequeAmount,
-        issuedBy: user.id,
-        status: 'CLEARED',
-      }, { transaction: t });
+      const cheque = await Cheque.create(
+        {
+          requestId: request.id,
+          chequeNumber,
+          bankName,
+          issueDate: issueDate || new Date(),
+          amount: chequeAmount,
+          issuedBy: user.id,
+          status: 'CLEARED',
+        },
+        { transaction: t }
+      );
 
       // Update request to CHEQUE_ISSUED
-      await request.update({
-        status: REQUEST_STATUS.CHEQUE_ISSUED,
-        approvedAmount: chequeAmount,
-      }, { transaction: t });
+      await request.update(
+        {
+          status: REQUEST_STATUS.CHEQUE_ISSUED,
+          approvedAmount: chequeAmount,
+        },
+        { transaction: t }
+      );
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: oldValue.status,
-        toStatus: REQUEST_STATUS.CHEQUE_ISSUED,
-        actionBy: user.id,
-        actionRole: user.role,
-        comment: `Cheque #${chequeNumber} issued (${bankName}) for ₹${chequeAmount.toLocaleString('en-IN')}. ${remarks || ''}`,
-        approvedAmount: chequeAmount,
-        oldValue,
-        newValue: { status: REQUEST_STATUS.CHEQUE_ISSUED, chequeNumber, bankName, amount: chequeAmount },
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: oldValue.status,
+          toStatus: REQUEST_STATUS.CHEQUE_ISSUED,
+          actionBy: user.id,
+          actionRole: user.role,
+          comment: `Cheque #${chequeNumber} issued (${bankName}) for ₹${chequeAmount.toLocaleString('en-IN')}. ${remarks || ''}`,
+          approvedAmount: chequeAmount,
+          oldValue,
+          newValue: {
+            status: REQUEST_STATUS.CHEQUE_ISSUED,
+            chequeNumber,
+            bankName,
+            amount: chequeAmount,
+          },
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
       // Credit Staff Wallet immediately after Cheque Issuance
       const { wallet, ledger } = await walletRepository.creditWallet({
@@ -581,33 +783,47 @@ class RequestService {
         dbTransaction: t,
       });
 
-      const updated = await request.update({
-        status: REQUEST_STATUS.WALLET_CREDITED,
-      }, { transaction: t });
+      const updated = await request.update(
+        {
+          status: REQUEST_STATUS.WALLET_CREDITED,
+        },
+        { transaction: t }
+      );
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: REQUEST_STATUS.CHEQUE_ISSUED,
-        toStatus: REQUEST_STATUS.WALLET_CREDITED,
-        actionBy: user.id,
-        actionRole: user.role,
-        comment: `Wallet credited with ₹${chequeAmount.toLocaleString('en-IN')}. New Balance: ₹${wallet.balance.toLocaleString('en-IN')}`,
-        approvedAmount: chequeAmount,
-        oldValue: { status: REQUEST_STATUS.CHEQUE_ISSUED },
-        newValue: { status: REQUEST_STATUS.WALLET_CREDITED, walletBalance: wallet.balance },
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: REQUEST_STATUS.CHEQUE_ISSUED,
+          toStatus: REQUEST_STATUS.WALLET_CREDITED,
+          actionBy: user.id,
+          actionRole: user.role,
+          comment: `Wallet credited with ₹${chequeAmount.toLocaleString('en-IN')}. New Balance: ₹${wallet.balance.toLocaleString('en-IN')}`,
+          approvedAmount: chequeAmount,
+          oldValue: { status: REQUEST_STATUS.CHEQUE_ISSUED },
+          newValue: { status: REQUEST_STATUS.WALLET_CREDITED, walletBalance: wallet.balance },
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
-      await Notification.create({
-        userId: request.userId,
-        title: 'Cheque Issued & Wallet Credited',
-        message: `Cheque #${chequeNumber} for ₹${chequeAmount.toLocaleString('en-IN')} was issued and credited to your wallet. Current Balance: ₹${wallet.balance.toLocaleString('en-IN')}.`,
-        type: 'WALLET',
-        metadata: { requestId: request.id, chequeNumber, ledgerId: ledger.id },
-      }, { transaction: t });
+      await Notification.create(
+        {
+          userId: request.userId,
+          title: 'Cheque Issued & Wallet Credited',
+          message: `Cheque #${chequeNumber} for ₹${chequeAmount.toLocaleString('en-IN')} was issued and credited to your wallet. Current Balance: ₹${wallet.balance.toLocaleString('en-IN')}.`,
+          type: 'WALLET',
+          metadata: { requestId: request.id, chequeNumber, ledgerId: ledger.id },
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      notifyAllWalletUpdate({ walletBalance: wallet.balance });
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return { request: updated, cheque, wallet, ledger };
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -644,32 +860,45 @@ class RequestService {
         dbTransaction: t,
       });
 
-      const updated = await request.update({
-        status: REQUEST_STATUS.WALLET_CREDITED,
-      }, { transaction: t });
+      const updated = await request.update(
+        {
+          status: REQUEST_STATUS.WALLET_CREDITED,
+        },
+        { transaction: t }
+      );
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: REQUEST_STATUS.WALLET_CREDITED,
-        actionBy: user.id,
-        actionRole: user.role,
-        comment: `Wallet credited with ₹${request.approvedAmount}. New Balance: ₹${wallet.balance}`,
-        oldValue: { status: request.status },
-        newValue: { status: REQUEST_STATUS.WALLET_CREDITED, walletBalance: wallet.balance },
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: REQUEST_STATUS.WALLET_CREDITED,
+          actionBy: user.id,
+          actionRole: user.role,
+          comment: `Wallet credited with ₹${request.approvedAmount}. New Balance: ₹${wallet.balance}`,
+          oldValue: { status: request.status },
+          newValue: { status: REQUEST_STATUS.WALLET_CREDITED, walletBalance: wallet.balance },
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
-      await Notification.create({
-        userId: request.userId,
-        title: 'Wallet Credited',
-        message: `Your wallet has been credited with ₹${request.approvedAmount}. Current Balance: ₹${wallet.balance}.`,
-        type: 'WALLET',
-        metadata: { requestId: request.id },
-      }, { transaction: t });
+      await Notification.create(
+        {
+          userId: request.userId,
+          title: 'Wallet Credited',
+          message: `Your wallet has been credited with ₹${request.approvedAmount}. Current Balance: ₹${wallet.balance}.`,
+          type: 'WALLET',
+          metadata: { requestId: request.id },
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return { request: updated, wallet, ledger };
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -694,33 +923,46 @@ class RequestService {
         dbTransaction: t,
       });
 
-      const updated = await request.update({
-        status: REQUEST_STATUS.EXPENSE_SETTLED,
-        receiptUrl: receiptUrl || request.receiptUrl,
-      }, { transaction: t });
+      const updated = await request.update(
+        {
+          status: REQUEST_STATUS.EXPENSE_SETTLED,
+          receiptUrl: receiptUrl || request.receiptUrl,
+        },
+        { transaction: t }
+      );
 
-      await RequestAuditLog.create({
-        requestId: request.id,
-        fromStatus: request.status,
-        toStatus: REQUEST_STATUS.EXPENSE_SETTLED,
-        actionBy: user.id,
-        actionRole: user.role,
-        comment: `Expense settled with receipts. ${notes || ''}`,
-        oldValue: { status: request.status },
-        newValue: { status: REQUEST_STATUS.EXPENSE_SETTLED, receiptUrl: updated.receiptUrl },
-        ipAddress,
-      }, { transaction: t });
+      await RequestAuditLog.create(
+        {
+          requestId: request.id,
+          fromStatus: request.status,
+          toStatus: REQUEST_STATUS.EXPENSE_SETTLED,
+          actionBy: user.id,
+          actionRole: user.role,
+          comment: `Expense settled with receipts. ${notes || ''}`,
+          oldValue: { status: request.status },
+          newValue: { status: REQUEST_STATUS.EXPENSE_SETTLED, receiptUrl: updated.receiptUrl },
+          ipAddress,
+        },
+        { transaction: t }
+      );
 
-      await Notification.create({
-        userId: request.userId,
-        title: 'Expense Settled',
-        message: `Your expense "${request.title}" has been settled.`,
-        type: 'EXPENSE',
-        metadata: { requestId: request.id },
-      }, { transaction: t });
+      await Notification.create(
+        {
+          userId: request.userId,
+          title: 'Expense Settled',
+          message: `Your expense "${request.title}" has been settled.`,
+          type: 'EXPENSE',
+          metadata: { requestId: request.id },
+        },
+        { transaction: t }
+      );
 
       await t.commit();
-      try { await cacheService.invalidatePattern('report:*'); } catch (e) {}
+      try {
+        await cacheService.invalidatePattern('report:*');
+      } catch (e) {
+        // Ignore cache invalidation failure
+      }
       return { request: updated, wallet, ledger };
     } catch (error) {
       if (t && !t.finished) await t.rollback();
@@ -728,22 +970,52 @@ class RequestService {
     }
   }
 
-  async getDashboardStats(user) {
+  async getDashboardStats(user, queryParams = {}) {
     if (user.role === 'Staff') {
+      const { startDate, endDate } = queryParams;
+      let start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : null;
+      let end = endDate ? new Date(`${endDate}T23:59:59.999Z`) : null;
+
       const requests = await requestRepository.findAll({ userId: user.id });
       const wallet = await walletRepository.findByUserId(user.id);
+
+      const expenseWhere = { userId: user.id };
+      if (startDate && endDate) {
+        expenseWhere.expenseDate = { [Op.between]: [startDate, endDate] };
+      }
+      const expenses = await ExpenseEntry.findAll({ where: expenseWhere });
 
       let totalRequested = 0;
       let totalPending = 0;
       let totalPaid = 0;
+      let totalSpent = 0;
       const categoryMap = {};
 
-      requests.forEach(r => {
-        const reqAmt = parseFloat(r.requestedAmount);
-        const appAmt = parseFloat(r.approvedAmount || r.requestedAmount);
+      expenses.forEach((e) => {
+        totalSpent += parseFloat(e.amount || 0);
+      });
+
+      const filteredRequests = requests.filter((r) => {
+        if (!start || !end) return true;
+        const createdAt = new Date(r.createdAt);
+        return createdAt >= start && createdAt <= end;
+      });
+
+      filteredRequests.forEach((r) => {
+        const reqAmt = parseFloat(r.requestedAmount || 0);
+        const appAmt = parseFloat(r.approvedAmount || r.requestedAmount || 0);
         totalRequested += reqAmt;
-        if (r.status === 'SUBMITTED' || r.status === 'CLARIFICATION_REQUESTED') totalPending += reqAmt;
-        if (r.status === 'WALLET_CREDITED' || r.status === 'EXPENSE_SETTLED') {
+        if (r.status === 'SUBMITTED' || r.status === 'CLARIFICATION_REQUESTED')
+          totalPending += reqAmt;
+        if (
+          [
+            'WALLET_CREDITED',
+            'EXPENSE_SETTLED',
+            'APPROVED_FINANCE',
+            'PARTIAL_APPROVED_FINANCE',
+          ].includes(r.status) &&
+          r.approvedAmount != null
+        ) {
           totalPaid += appAmt;
           categoryMap[r.category] = (categoryMap[r.category] || 0) + appAmt;
         }
@@ -752,10 +1024,15 @@ class RequestService {
       return {
         walletBalance: parseFloat(wallet.balance),
         totalRequested,
+        totalRequestsCount: filteredRequests.length,
         totalPending,
         totalPaid,
-        categoryChart: Object.keys(categoryMap).map(cat => ({ category: cat, amount: categoryMap[cat] })),
-        recentRequests: requests.slice(0, 5),
+        totalSpent,
+        categoryChart: Object.keys(categoryMap).map((cat) => ({
+          category: cat,
+          amount: categoryMap[cat],
+        })),
+        recentRequests: filteredRequests.slice(0, 5),
       };
     }
 
@@ -766,7 +1043,7 @@ class RequestService {
       let approvedCount = 0;
       let rejectedCount = 0;
 
-      requests.forEach(r => {
+      requests.forEach((r) => {
         if (r.status === 'SUBMITTED' || r.status === 'EXPIRED_RETURNED') pendingCount++;
         if (r.status.startsWith('APPROVED')) approvedCount++;
         if (r.status.startsWith('REJECTED')) rejectedCount++;
@@ -794,14 +1071,18 @@ class RequestService {
         'WALLET_CREDITED',
         'EXPENSE_SETTLED',
       ];
-      const requests = allRequests.filter(r => financeAllowedStatuses.includes(r.status));
+      const requests = allRequests.filter((r) => financeAllowedStatuses.includes(r.status));
 
       let totalDisbursed = 0;
       let pendingDisbursements = 0;
 
-      requests.forEach(r => {
+      requests.forEach((r) => {
         const amt = parseFloat(r.approvedAmount || r.requestedAmount);
-        if (r.status === 'CHEQUE_ISSUED' || r.status === 'WALLET_CREDITED' || r.status === 'EXPENSE_SETTLED') {
+        if (
+          r.status === 'CHEQUE_ISSUED' ||
+          r.status === 'WALLET_CREDITED' ||
+          r.status === 'EXPENSE_SETTLED'
+        ) {
           totalDisbursed += amt;
         }
         if (r.status === 'APPROVED_PRINCIPAL' || r.status === 'PARTIAL_APPROVED_PRINCIPAL') {

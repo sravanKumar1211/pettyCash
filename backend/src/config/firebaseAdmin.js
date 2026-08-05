@@ -16,15 +16,13 @@ try {
     });
     isFirebaseInitialized = true;
     logger.info('🔥 Firebase Admin SDK initialized with cert credentials.');
-  } else if (env.FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || 'petty-cash-60a48') {
+  } else {
     const projectId = env.FIREBASE_PROJECT_ID || 'petty-cash-60a48';
     firebaseAdminApp = admin.initializeApp({
       projectId,
     });
     isFirebaseInitialized = true;
     logger.info(`🔥 Firebase Admin SDK initialized for project ID: ${projectId}.`);
-  } else {
-    logger.warn('⚠️ Firebase credentials missing. Firebase Admin running in mock mode.');
   }
 } catch (error) {
   if (admin.apps.length > 0) {

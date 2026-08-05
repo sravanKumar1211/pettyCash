@@ -10,9 +10,9 @@ const CashPool = sequelize.define('CashPool', {
   balance: {
     type: DataTypes.DECIMAL(12, 2),
     allowNull: false,
-    defaultValue: 10000.00,
+    defaultValue: 10000.0,
     validate: {
-      min: 0.00,
+      min: 0.0,
     },
   },
   lastReplenishedAt: {

@@ -11,10 +11,15 @@ const errorHandler = (err, req, res, next) => {
   if (err.name === 'SequelizeValidationError' || err.name === 'SequelizeUniqueConstraintError') {
     statusCode = 400;
     message = 'Database validation failed';
-    errors = err.errors.map(e => ({ field: e.path, message: e.message }));
+    errors = err.errors.map((e) => ({ field: e.path, message: e.message }));
   }
 
-  if (err.name === 'MulterError' || err.message.includes('MulterError') || err.message.includes('file format') || err.message.includes('File too large')) {
+  if (
+    err.name === 'MulterError' ||
+    err.message.includes('MulterError') ||
+    err.message.includes('file format') ||
+    err.message.includes('File too large')
+  ) {
     statusCode = 400;
     message = err.message;
   }

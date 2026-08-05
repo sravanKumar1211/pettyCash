@@ -8,51 +8,69 @@ export const createRequestSchema = z.object({
   attachmentUrl: z.string().optional(),
 });
 
-export const principalReviewSchema = z.object({
-  status: z.enum([
-    'APPROVED_PRINCIPAL',
-    'PARTIAL_APPROVED_PRINCIPAL',
-    'REJECTED_PRINCIPAL',
-    'CLARIFICATION_REQUESTED',
-  ]),
-  approvedAmount: z.coerce.number().positive().optional(),
-  comment: z.string().optional(),
-  clarificationQuestion: z.string().optional(),
-}).refine(data => {
-  if (data.status === 'REJECTED_PRINCIPAL' && (!data.comment || data.comment.trim() === '')) {
-    return false;
-  }
-  if (data.status === 'CLARIFICATION_REQUESTED' && (!data.clarificationQuestion || data.clarificationQuestion.trim() === '')) {
-    return false;
-  }
-  return true;
-}, {
-  message: 'Comment is required when rejecting, or question is required when asking clarification.',
-  path: ['comment'],
-});
+export const principalReviewSchema = z
+  .object({
+    status: z.enum([
+      'APPROVED_PRINCIPAL',
+      'PARTIAL_APPROVED_PRINCIPAL',
+      'REJECTED_PRINCIPAL',
+      'CLARIFICATION_REQUESTED',
+    ]),
+    approvedAmount: z.coerce.number().positive().optional(),
+    comment: z.string().optional(),
+    clarificationQuestion: z.string().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.status === 'REJECTED_PRINCIPAL' && (!data.comment || data.comment.trim() === '')) {
+        return false;
+      }
+      if (
+        data.status === 'CLARIFICATION_REQUESTED' &&
+        (!data.clarificationQuestion || data.clarificationQuestion.trim() === '')
+      ) {
+        return false;
+      }
+      return true;
+    },
+    {
+      message:
+        'Comment is required when rejecting, or question is required when asking clarification.',
+      path: ['comment'],
+    }
+  );
 
-export const financeReviewSchema = z.object({
-  status: z.enum([
-    'APPROVED_FINANCE',
-    'PARTIAL_APPROVED_FINANCE',
-    'REJECTED_FINANCE',
-    'CLARIFICATION_REQUESTED',
-  ]),
-  approvedAmount: z.coerce.number().positive().optional(),
-  comment: z.string().optional(),
-  clarificationQuestion: z.string().optional(),
-}).refine(data => {
-  if (data.status === 'REJECTED_FINANCE' && (!data.comment || data.comment.trim() === '')) {
-    return false;
-  }
-  if (data.status === 'CLARIFICATION_REQUESTED' && (!data.clarificationQuestion || data.clarificationQuestion.trim() === '')) {
-    return false;
-  }
-  return true;
-}, {
-  message: 'Comment is required when rejecting, or question is required when asking clarification.',
-  path: ['comment'],
-});
+export const financeReviewSchema = z
+  .object({
+    status: z.enum([
+      'APPROVED_FINANCE',
+      'PARTIAL_APPROVED_FINANCE',
+      'REJECTED_FINANCE',
+      'CLARIFICATION_REQUESTED',
+    ]),
+    approvedAmount: z.coerce.number().positive().optional(),
+    comment: z.string().optional(),
+    clarificationQuestion: z.string().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.status === 'REJECTED_FINANCE' && (!data.comment || data.comment.trim() === '')) {
+        return false;
+      }
+      if (
+        data.status === 'CLARIFICATION_REQUESTED' &&
+        (!data.clarificationQuestion || data.clarificationQuestion.trim() === '')
+      ) {
+        return false;
+      }
+      return true;
+    },
+    {
+      message:
+        'Comment is required when rejecting, or question is required when asking clarification.',
+      path: ['comment'],
+    }
+  );
 
 export const respondClarificationSchema = z.object({
   clarificationAnswer: z.string().min(2, 'Clarification response answer is required'),
@@ -82,4 +100,3 @@ export const financeEditSchema = z.object({
   approvedAmount: z.coerce.number().positive('Approved amount must be positive'),
   comment: z.string().optional(),
 });
-

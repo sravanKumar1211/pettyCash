@@ -34,7 +34,11 @@ User.hasMany(PettyCashRequest, { foreignKey: 'financeId', as: 'financeReviews' }
 PettyCashRequest.belongsTo(User, { foreignKey: 'financeId', as: 'finance' });
 
 // PettyCashRequest <-> RequestAuditLog
-PettyCashRequest.hasMany(RequestAuditLog, { foreignKey: 'requestId', as: 'auditLogs', onDelete: 'CASCADE' });
+PettyCashRequest.hasMany(RequestAuditLog, {
+  foreignKey: 'requestId',
+  as: 'auditLogs',
+  onDelete: 'CASCADE',
+});
 RequestAuditLog.belongsTo(PettyCashRequest, { foreignKey: 'requestId' });
 RequestAuditLog.belongsTo(User, { foreignKey: 'actionBy', as: 'actor' });
 

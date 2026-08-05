@@ -1,7 +1,12 @@
 import express from 'express';
 import authController from '../controllers/authController.js';
 import validate from '../middlewares/validationMiddleware.js';
-import { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from '../validators/authValidator.js';
+import {
+  registerSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from '../validators/authValidator.js';
 
 const router = express.Router();
 
