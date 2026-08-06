@@ -1042,7 +1042,7 @@ class RequestService {
 
       requests.forEach((r) => {
         if (r.status === 'SUBMITTED' || r.status === 'EXPIRED_RETURNED') pendingCount++;
-        if (r.status.startsWith('APPROVED')) approvedCount++;
+        if (['CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(r.status)) approvedCount++;
         if (r.status.startsWith('REJECTED')) rejectedCount++;
       });
 

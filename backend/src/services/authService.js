@@ -9,6 +9,10 @@ import { UserFcmToken } from '../models/index.js';
 
 class AuthService {
   async register(userData) {
+    if (userData.role === 'Principal') {
+      throw new Error('Registration with Principal role is not permitted.');
+    }
+
     const existingUser = await userRepository.findByEmail(userData.email);
     if (existingUser) {
       throw new Error('Email is already registered');

@@ -113,7 +113,7 @@ const AdminSettings = () => {
       await api.put(`/admin/users/${userId}/role`, { role });
       fetchUsers();
     } catch (err) {
-      alert('Failed to update role.');
+      alert(err.response?.data?.message || 'Failed to update role.');
     }
   };
 
@@ -272,15 +272,20 @@ const AdminSettings = () => {
                       <span className="text-slate-400">{u.email}</span>
                     </td>
                     <td className="py-3">
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                        className="px-2.5 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold"
-                      >
-                        <option value="Staff">Staff</option>
-                        <option value="Principal">Principal</option>
-                        <option value="Finance Head">Finance Head</option>
-                      </select>
+                      {u.role === 'Principal' ? (
+                        <span className="px-2.5 py-1 bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 rounded-lg text-xs font-bold">
+                          Principal
+                        </span>
+                      ) : (
+                        <select
+                          value={u.role}
+                          onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                          className="px-2.5 py-1 bg-slate-100 dark:bg-slate-700 rounded-lg text-xs font-semibold dark:text-white"
+                        >
+                          <option value="Staff">Staff</option>
+                          <option value="Finance Head">Finance Head</option>
+                        </select>
+                      )}
                     </td>
                     <td className="py-3">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.isVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
@@ -584,7 +589,6 @@ const AdminSettings = () => {
               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white"
             >
               <option value="Staff">Staff</option>
-              <option value="Principal">Principal</option>
               <option value="Finance Head">Finance Head</option>
             </select>
           </div>

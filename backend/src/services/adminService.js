@@ -33,6 +33,9 @@ class AdminService {
   }
 
   async createUser(userData) {
+    if (userData.role === 'Principal') {
+      throw new Error('Cannot create a user with Principal role.');
+    }
     const user = await User.create({
       ...userData,
       isVerified: true, // Admin created users default to verified
@@ -47,6 +50,19 @@ class AdminService {
   async updateUserRole(id, role) {
     const user = await User.findByPk(id);
     if (!user) throw new Error('User not found');
+
+    if (user.role === 'Principal') {
+      throw new Error('Principal role cannot be modified.');
+    }
+
+    if (role === 'Principal') {
+      throw new Error('Cannot assign Principal role to another user.');
+    }
+
+    if (!['Staff', 'Finance Head'].includes(role)) {
+      throw new Error('Invalid role specified. Only Staff and Finance Head roles are allowed.');
+    }
+
     await user.update({ role });
     return user;
   }
