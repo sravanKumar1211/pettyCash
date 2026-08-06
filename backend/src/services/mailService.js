@@ -6,42 +6,51 @@ import logger from '../utils/logger.js';
 class MailService {
   constructor() {
     this.transporter = null;
+    this.initPromise = null;
     if (env.SMTP_HOST && env.SMTP_PORT) {
-      this.transporter = nodemailer.createTransport({
-        host: env.SMTP_HOST,
-        port: Number(env.SMTP_PORT),
-        secure: Number(env.SMTP_PORT) === 465,
-        requireTLS: true,
-        auth:
-          env.SMTP_USER && env.SMTP_PASS
-            ? {
-                user: env.SMTP_USER,
-                pass: env.SMTP_PASS,
-              }
-            : undefined,
-        family: 4, // Force IPv4 to prevent queryA ETIMEOUT DNS issues on IPv6 configurations
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        tls: {
-          rejectUnauthorized: false, // Prevent connection failures with local proxy/firewall SSL intercepts
-        },
-      });
-      
-      // Perform immediate test connection verification on boot
-      this.transporter.verify((error) => {
-        if (error) {
-          logger.error('❌ SMTP initial transporter verification failed:', {
-            code: error.code,
-            command: error.command,
-            message: error.message,
-            response: error.response,
-            responseCode: error.responseCode,
-            stack: error.stack,
+      this.initPromise = new Promise((resolve) => {
+        dns.lookup(env.SMTP_HOST, { family: 4 }, (err, address) => {
+          const host = err ? env.SMTP_HOST : address;
+          this.transporter = nodemailer.createTransport({
+            host,
+            port: Number(env.SMTP_PORT),
+            secure: Number(env.SMTP_PORT) === 465,
+            requireTLS: true,
+            servername: env.SMTP_HOST, // Crucial for TLS SNI validation against the original hostname
+            name: 'localhost', // Bypasses local hostname lookup hangs
+            auth:
+              env.SMTP_USER && env.SMTP_PASS
+                ? {
+                    user: env.SMTP_USER,
+                    pass: env.SMTP_PASS,
+                  }
+                : undefined,
+            family: 4, // Force IPv4 to prevent queryA ETIMEOUT DNS issues on IPv6 configurations
+            connectionTimeout: 10000,
+            greetingTimeout: 10000,
+            socketTimeout: 15000,
+            tls: {
+              rejectUnauthorized: false, // Prevent connection failures with local proxy/firewall SSL intercepts
+            },
           });
-        } else {
-          logger.info('✅ SMTP Transporter initialized and verified successfully.');
-        }
+          
+          // Perform immediate test connection verification on boot
+          this.transporter.verify((error) => {
+            if (error) {
+              logger.error('❌ SMTP initial transporter verification failed:', {
+                code: error.code,
+                command: error.command,
+                message: error.message,
+                response: error.response,
+                responseCode: error.responseCode,
+                stack: error.stack,
+              });
+            } else {
+              logger.info('✅ SMTP Transporter initialized and verified successfully.');
+            }
+            resolve();
+          });
+        });
       });
     } else {
       logger.warn('⚠️ SMTP configurations missing or partial. MailService running in mock mode.');
@@ -49,6 +58,9 @@ class MailService {
   }
 
   async sendMail({ to, subject, html, text }) {
+    if (this.initPromise) {
+      await this.initPromise;
+    }
     if (this.transporter) {
       try {
         logger.info('⚡ Verifying SMTP connection before sending email...');
