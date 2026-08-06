@@ -1,5 +1,6 @@
 import userRepository from '../repositories/userRepository.js';
 import queueService from './queueService.js';
+import mailService from './mailService.js';
 
 class UserService {
   async updateProfile(userId, { name }) {
@@ -50,11 +51,7 @@ class UserService {
     });
 
     // Send OTP ONLY to the EXISTING registered email (user.email), NOT to newEmail
-    await queueService.addEmailJob('otp-email', {
-      email: user.email,
-      name: user.name,
-      otp,
-    });
+    await mailService.sendEmailOtp(user.email, user.name, otp);
   }
 
   async verifyEmailOtp(userId, { newEmail, otp }) {

@@ -18,6 +18,19 @@ const formatPDFCurrency = (val) => {
   );
 };
 
+// Utility to convert camelCase/snake_case to Title Case
+const formatHeader = (key) => {
+  if (!key) return '';
+  const words = key
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/_/g, ' ')
+    .split(' ');
+  return words
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+    .trim();
+};
+
 // Utility to format header names for PDF
 const formatPDFHeader = (key) => {
   const pdfMap = {
@@ -109,6 +122,7 @@ class ExportService {
         .text('Executive Summary Metrics');
       doc.moveDown(0.3);
 
+      const summaryY = doc.y;
       const keys = Object.keys(report.summary);
       const summaryText = keys
         .map((k) => {

@@ -137,7 +137,7 @@ const NotificationBadgeWidget = ({ className }) => {
 // Memoized Desktop Sidebar Component
 const DesktopSidebar = React.memo(({ user, navItems, handleLogout }) => {
   return (
-    <aside className="hidden md:flex flex-col w-64 bg-primary text-white p-6 shadow-xl relative z-10">
+    <aside className="hidden md:flex flex-col w-64 bg-primary text-white p-6 shadow-xl relative z-10 h-full overflow-y-auto">
       <div className="flex items-center gap-3 mb-10">
         <div className="h-10 w-10 bg-secondary text-primary rounded-xl flex items-center justify-center font-bold text-xl shadow-md">
           P
@@ -276,7 +276,7 @@ const DashboardLayout = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-appBg flex flex-col md:flex-row transition-colors duration-200">
+    <div className="min-h-screen md:h-screen bg-appBg flex flex-col md:flex-row transition-colors duration-200 md:overflow-hidden">
       {/* Sidebar - Desktop (Memoized) */}
       <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} />
 
@@ -372,7 +372,7 @@ const DashboardLayout = () => {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
+      <main className="flex-1 flex flex-col min-h-screen md:h-screen overflow-x-hidden md:overflow-hidden">
         {/* Memoized Header - Desktop only */}
         <DesktopHeader user={user} setNotificationsOpen={setNotificationsOpen} />
 

@@ -5,6 +5,7 @@ export const createRequestSchema = z.object({
   description: z.string().min(5, 'Description must be at least 5 characters'),
   amount: z.coerce.number().positive('Amount must be greater than zero'),
   category: z.string().min(1, 'Category is required'),
+  priority: z.enum(['Low', 'Medium', 'High']).optional().default('Medium'),
   attachmentUrl: z.string().optional(),
 });
 

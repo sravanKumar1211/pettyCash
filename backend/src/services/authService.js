@@ -4,6 +4,7 @@ import env from '../config/env.js';
 import userRepository from '../repositories/userRepository.js';
 import refreshTokenRepository from '../repositories/refreshTokenRepository.js';
 import queueService from './queueService.js';
+import mailService from './mailService.js';
 import { UserFcmToken } from '../models/index.js';
 
 class AuthService {
@@ -20,11 +21,7 @@ class AuthService {
       isVerified: false,
     });
 
-    await queueService.addEmailJob('verification-email', {
-      email: user.email,
-      name: user.name,
-      token: verificationToken,
-    });
+    await mailService.sendVerificationEmail(user.email, user.name, verificationToken);
 
     return user;
   }
@@ -116,7 +113,14 @@ class AuthService {
   async forgotPassword(email) {
     const user = await userRepository.findByEmail(email);
     if (!user) {
-      return;
+      const error = new Error('Email address not found');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (!user.isVerified) {
+      const error = new Error('Email not verified. Please check your inbox.');
+      error.statusCode = 400;
+      throw error;
     }
 
     const resetToken = uuidv4();
@@ -127,17 +131,15 @@ class AuthService {
       resetPasswordExpires: resetExpires,
     });
 
-    await queueService.addEmailJob('reset-password-email', {
-      email: user.email,
-      name: user.name,
-      token: resetToken,
-    });
+    await mailService.sendResetPasswordEmail(user.email, user.name, resetToken);
   }
 
   async resetPassword(token, newPassword) {
     const user = await userRepository.findByResetToken(token);
     if (!user || new Date() > new Date(user.resetPasswordExpires)) {
-      throw new Error('Reset token is invalid or has expired');
+      const error = new Error('Reset token is invalid or has expired');
+      error.statusCode = 400;
+      throw error;
     }
 
     await userRepository.update(user, {

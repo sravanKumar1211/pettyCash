@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import dns from 'dns';
 import env from '../config/env.js';
 import logger from '../utils/logger.js';
 
@@ -8,7 +9,9 @@ class MailService {
     if (env.SMTP_HOST && env.SMTP_PORT) {
       this.transporter = nodemailer.createTransport({
         host: env.SMTP_HOST,
-        port: env.SMTP_PORT,
+        port: Number(env.SMTP_PORT),
+        secure: Number(env.SMTP_PORT) === 465,
+        requireTLS: true,
         auth:
           env.SMTP_USER && env.SMTP_PASS
             ? {
@@ -16,8 +19,30 @@ class MailService {
                 pass: env.SMTP_PASS,
               }
             : undefined,
+        family: 4, // Force IPv4 to prevent queryA ETIMEOUT DNS issues on IPv6 configurations
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        tls: {
+          rejectUnauthorized: false, // Prevent connection failures with local proxy/firewall SSL intercepts
+        },
       });
-      logger.info('📧 Nodemailer SMTP Transporter initialized.');
+      
+      // Perform immediate test connection verification on boot
+      this.transporter.verify((error) => {
+        if (error) {
+          logger.error('❌ SMTP initial transporter verification failed:', {
+            code: error.code,
+            command: error.command,
+            message: error.message,
+            response: error.response,
+            responseCode: error.responseCode,
+            stack: error.stack,
+          });
+        } else {
+          logger.info('✅ SMTP Transporter initialized and verified successfully.');
+        }
+      });
     } else {
       logger.warn('⚠️ SMTP configurations missing or partial. MailService running in mock mode.');
     }
@@ -26,6 +51,11 @@ class MailService {
   async sendMail({ to, subject, html, text }) {
     if (this.transporter) {
       try {
+        logger.info('⚡ Verifying SMTP connection before sending email...');
+        await this.transporter.verify();
+        logger.info('✅ SMTP Transport connection verified.');
+
+        logger.info(`✉️ Sending email to: ${to}...`);
         const info = await this.transporter.sendMail({
           from: env.SMTP_FROM,
           to,
@@ -33,10 +63,17 @@ class MailService {
           text,
           html,
         });
-        logger.info(`📧 Email sent to ${to}: ${info.messageId}`);
+        logger.info(`✅ Email successfully sent to ${to}: ${info.messageId}`);
         return info;
       } catch (error) {
-        logger.error(`❌ Error sending email to ${to}:`, error);
+        logger.error(`❌ SMTP error sending email to ${to}:`, {
+          code: error.code,
+          command: error.command,
+          message: error.message,
+          response: error.response,
+          responseCode: error.responseCode,
+          stack: error.stack,
+        });
         throw error;
       }
     } else {

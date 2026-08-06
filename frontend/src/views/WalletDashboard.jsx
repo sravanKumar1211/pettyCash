@@ -47,7 +47,7 @@ const WalletDashboard = () => {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [sortBy, setSortBy] = useState('expenseDate');
+  const [sortBy, setSortBy] = useState('createdAt');
   const [order, setOrder] = useState('DESC');
   const [page, setPage] = useState(1);
 
@@ -284,8 +284,8 @@ const WalletDashboard = () => {
               }}
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-primary"
             >
-              <option value="expenseDate-DESC">Newest Date</option>
-              <option value="expenseDate-ASC">Oldest Date</option>
+              <option value="createdAt-DESC">Newest Transaction</option>
+              <option value="createdAt-ASC">Oldest Transaction</option>
               <option value="amount-DESC">Highest Amount</option>
               <option value="amount-ASC">Lowest Amount</option>
             </select>

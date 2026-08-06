@@ -18,7 +18,7 @@ class ExpenseRepository {
     category = '',
     startDate = '',
     endDate = '',
-    sortBy = 'expenseDate',
+    sortBy = 'createdAt',
     order = 'DESC',
     page = 1,
     limit = 10,
@@ -50,7 +50,7 @@ class ExpenseRepository {
 
     const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);
     const validSortFields = ['expenseDate', 'amount', 'title', 'createdAt'];
-    const sortField = validSortFields.includes(sortBy) ? sortBy : 'expenseDate';
+    const sortField = validSortFields.includes(sortBy) ? sortBy : 'createdAt';
     const sortOrder = order.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
     const { rows, count } = await ExpenseEntry.findAndCountAll({

@@ -1,7 +1,16 @@
 import { Worker } from 'bullmq';
 import connection from '../queues/connection.js';
-import mailService from '../services/mailService.js';
+import env from '../config/env.js';
 import logger from '../utils/logger.js';
+
+logger.info('⚙️ [Email Worker] SMTP Environment Verification:');
+logger.info(`  SMTP_HOST: ${env.SMTP_HOST}`);
+logger.info(`  SMTP_PORT: ${env.SMTP_PORT} (${typeof env.SMTP_PORT})`);
+logger.info(`  SMTP_USER: ${env.SMTP_USER}`);
+logger.info(`  SMTP_FROM: ${env.SMTP_FROM}`);
+logger.info(`  SMTP_PASS is: ${env.SMTP_PASS ? 'DEFINED' : 'UNDEFINED'}`);
+
+import mailService from '../services/mailService.js';
 
 const emailWorker = new Worker(
   'email-queue',

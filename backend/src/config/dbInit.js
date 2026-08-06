@@ -4,7 +4,12 @@ import logger from '../utils/logger.js';
 const initializeDatabase = async () => {
   try {
     logger.info('🔄 Syncing database tables...');
-    await sequelize.sync({ alter: true });
+    try {
+      await sequelize.sync({ alter: true });
+    } catch (alterError) {
+      logger.warn('⚠️ Database alter:true failed, falling back to simple sync:', alterError.message);
+      await sequelize.sync();
+    }
     logger.info('✅ Database schema synced.');
 
     // Seed default Principal user

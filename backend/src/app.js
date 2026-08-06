@@ -30,7 +30,6 @@ import errorHandler from './middlewares/errorHandler.js';
 import ApiResponse from './utils/apiResponse.js';
 
 // Boot background consumers & 4-working-day expiry cron
-import './workers/emailWorker.js';
 import './workers/notificationWorker.js';
 import './workers/financeExpiryWorker.js';
 

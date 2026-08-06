@@ -50,22 +50,20 @@ const NotificationCenter = ({ isOpen, onClose }) => {
   }, [isOpen, search, unreadOnly, page]);
 
   useEffect(() => {
-    const socket = getSocket();
-    if (socket) {
-      const handleSocketNotif = () => {
-        fetchNotifications();
-      };
-      socket.on('notification', handleSocketNotif);
-      return () => {
-        socket.off('notification', handleSocketNotif);
-      };
-    }
+    const handleNotifUpdate = () => {
+      fetchNotifications();
+    };
+    window.addEventListener('notification-updated', handleNotifUpdate);
+    return () => {
+      window.removeEventListener('notification-updated', handleNotifUpdate);
+    };
   }, []);
 
   const handleMarkRead = async (id) => {
     try {
       await api.put(`/notifications/${id}/read`);
       fetchNotifications();
+      window.dispatchEvent(new Event('notification-updated'));
     } catch (err) {
       console.error('Failed to mark notification as read:', err);
     }
@@ -75,6 +73,7 @@ const NotificationCenter = ({ isOpen, onClose }) => {
     try {
       await api.put('/notifications/read-all');
       fetchNotifications();
+      window.dispatchEvent(new Event('notification-updated'));
     } catch (err) {
       console.error('Failed to mark all as read:', err);
     }
@@ -84,6 +83,7 @@ const NotificationCenter = ({ isOpen, onClose }) => {
     try {
       await api.delete(`/notifications/${id}`);
       fetchNotifications();
+      window.dispatchEvent(new Event('notification-updated'));
     } catch (err) {
       console.error('Failed to delete notification:', err);
     }
