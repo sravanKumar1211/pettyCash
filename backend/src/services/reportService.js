@@ -10,8 +10,8 @@ import {
 import cacheService from './cacheService.js';
 
 class ReportService {
-  async getReport(reportType, { startDate, endDate, category, userId, status }) {
-    const cacheKey = `report:${reportType}:${startDate || ''}:${endDate || ''}:${category || ''}:${userId || ''}:${status || ''}`;
+  async getReport(reportType, { startDate, endDate, category, status }) {
+    const cacheKey = `report:${reportType}:${startDate || ''}:${endDate || ''}:${category || ''}:${status || ''}`;
     const cachedData = await cacheService.get(cacheKey);
     if (cachedData) {
       return cachedData;
@@ -21,19 +21,18 @@ class ReportService {
 
     switch (reportType) {
       case 'wallet':
-        reportResult = await this.generateWalletReport({ userId });
+        reportResult = await this.generateWalletReport();
         break;
       case 'expense':
         reportResult = await this.generateExpenseReport({
           startDate,
           endDate,
           category,
-          userId,
           status,
         });
         break;
       case 'ledger':
-        reportResult = await this.generateLedgerReport({ startDate, endDate, userId, status });
+        reportResult = await this.generateLedgerReport({ startDate, endDate, status });
         break;
       case 'audit':
         reportResult = await this.generateAuditReport({ startDate, endDate, status });
@@ -64,10 +63,8 @@ class ReportService {
     return reportResult;
   }
 
-  async generateWalletReport({ userId }) {
-    const where = userId ? { userId } : {};
+  async generateWalletReport() {
     const wallets = await Wallet.findAll({
-      where,
       include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] }],
     });
 
@@ -103,9 +100,8 @@ class ReportService {
     };
   }
 
-  async generateExpenseReport({ startDate, endDate, category, userId }) {
+  async generateExpenseReport({ startDate, endDate, category }) {
     const where = {};
-    if (userId) where.userId = userId;
     if (category) where.category = category;
     if (startDate || endDate) {
       where.expenseDate = {};
@@ -166,9 +162,8 @@ class ReportService {
     return null;
   }
 
-  async generateLedgerReport({ startDate, endDate, userId, status }) {
+  async generateLedgerReport({ startDate, endDate, status }) {
     const where = {};
-    if (userId) where.userId = userId;
     if (startDate || endDate) {
       where.createdAt = {};
       if (startDate) {
