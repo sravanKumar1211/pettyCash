@@ -1,53 +1,78 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectCurrentUser, selectToken, logout } from '../store/slices/authSlice';
+import { setWalletData } from '../store/slices/walletSlice';
 import { Navigate, Outlet, NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiHome, FiUser, FiLogOut, FiMenu, FiX, FiCreditCard, FiBarChart2, FiBell, FiSettings } from 'react-icons/fi';
 import NotificationCenter from '../components/NotificationCenter';
 import api from '../services/api';
-import { connectSocket, disconnectSocket, getSocket } from '../services/socket';
+import { connectSocket, disconnectSocket } from '../services/socket';
 import { formatINR } from '../utils/currencyFormatter';
 
 // Standalone Isolated Sidebar Wallet Balance Component
 const SidebarWalletWidget = () => {
   const user = useSelector(selectCurrentUser);
   const token = useSelector(selectToken);
+  const dispatch = useDispatch();
+  const reduxWallet = useSelector((state) => state.wallet.wallet);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [threshold, setThreshold] = useState(5000);
 
   const fetchWalletBalance = async () => {
     if (!user) return;
     try {
       const res = await api.get('/users/wallet');
-      setWalletBalance(res.data.data?.balance || 0);
+      const newBal = res.data.data?.balance || 0;
+      setWalletBalance(newBal);
+      dispatch(setWalletData({ wallet: res.data.data }));
     } catch (err) {
       console.error('Failed to fetch sidebar wallet balance:', err);
     }
   };
 
+  const fetchThreshold = async () => {
+    try {
+      if (user.role === 'Principal' || user.role === 'Finance Head') {
+        const res = await api.get('/admin/settings');
+        const thresholdSetting = res.data.data?.find((s) => s.key === 'LOW_BALANCE_THRESHOLD_AMOUNT');
+        if (thresholdSetting && !isNaN(parseFloat(thresholdSetting.value))) {
+          setThreshold(parseFloat(thresholdSetting.value));
+        }
+      } else {
+        const res = await api.get('/expenses/stats');
+        if (res.data.data?.lowBalanceThresholdAmount) {
+          setThreshold(res.data.data.lowBalanceThresholdAmount);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch threshold:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (reduxWallet?.balance !== undefined) {
+      setWalletBalance(reduxWallet.balance);
+    }
+  }, [reduxWallet]);
+
   useEffect(() => {
     if (!user) return;
     fetchWalletBalance();
+    fetchThreshold();
 
-    const socket = getSocket();
-    const handleWalletUpdate = () => fetchWalletBalance();
-
-    if (socket) {
-      socket.on('wallet_updated', handleWalletUpdate);
-      socket.on('notification', handleWalletUpdate);
-    }
+    const handleWalletUpdate = () => {
+      fetchWalletBalance();
+      fetchThreshold();
+    };
     window.addEventListener('wallet-updated', handleWalletUpdate);
 
     return () => {
       window.removeEventListener('wallet-updated', handleWalletUpdate);
-      if (socket) {
-        socket.off('wallet_updated', handleWalletUpdate);
-        socket.off('notification', handleWalletUpdate);
-      }
     };
-  }, [user, token]);
+  }, [user]);
 
-  const isLowBalance = parseFloat(walletBalance || 0) <= 5000;
+  const isLowBalance = parseFloat(walletBalance || 0) <= threshold;
 
   return (
     <div className={`mb-3 p-3 rounded-xl border transition-all ${
@@ -66,10 +91,46 @@ const SidebarWalletWidget = () => {
       <p className="text-base font-extrabold text-secondary mt-0.5">{formatINR(walletBalance || 0)}</p>
       {isLowBalance && (
         <p className="text-[10px] text-amber-200/80 mt-1">
-          Threshold: <strong>₹5,000</strong>
+          Threshold: <strong>{formatINR(threshold)}</strong>
         </p>
       )}
     </div>
+  );
+};
+
+// Standalone Notification Badge Count Widget Component
+const NotificationBadgeWidget = ({ className }) => {
+  const [unreadCount, setUnreadCount] = useState(0);
+  const user = useSelector(selectCurrentUser);
+
+  const fetchUnreadCount = async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('/notifications?unreadOnly=true&limit=1');
+      setUnreadCount(res.data.data.unreadCount || 0);
+    } catch (err) {
+      console.error('Failed to load unread notifications count:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    fetchUnreadCount();
+
+    const handleNotifUpdate = () => fetchUnreadCount();
+    window.addEventListener('notification-updated', handleNotifUpdate);
+
+    return () => {
+      window.removeEventListener('notification-updated', handleNotifUpdate);
+    };
+  }, [user]);
+
+  if (unreadCount === 0) return null;
+
+  return (
+    <span className={className}>
+      {unreadCount}
+    </span>
   );
 };
 
@@ -128,6 +189,33 @@ const DesktopSidebar = React.memo(({ user, navItems, handleLogout }) => {
 
 DesktopSidebar.displayName = 'DesktopSidebar';
 
+// Memoized Desktop Header Component
+const DesktopHeader = React.memo(({ user, setNotificationsOpen }) => {
+  return (
+    <header className="hidden md:flex items-center justify-between bg-white px-8 py-4 border-b border-slate-100 shadow-sm transition-colors duration-200">
+      <div>
+        <p className="text-sm font-semibold text-slate-700">Welcome, {user.name} ({user.role})</p>
+      </div>
+      <div className="flex items-center gap-3">
+        {/* Notification Bell */}
+        <button
+          onClick={() => setNotificationsOpen(true)}
+          className="p-2.5 bg-slate-50 text-slate-700 rounded-xl transition relative border border-slate-200"
+        >
+          <FiBell className="text-lg" />
+          <NotificationBadgeWidget className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 text-white font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse" />
+        </button>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          Socket.IO Connected
+        </span>
+      </div>
+    </header>
+  );
+});
+
+DesktopHeader.displayName = 'DesktopHeader';
+
 const DashboardLayout = () => {
   const user = useSelector(selectCurrentUser);
   const token = useSelector(selectToken);
@@ -135,35 +223,27 @@ const DashboardLayout = () => {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  const fetchUnreadCount = async () => {
-    if (!user) return;
-    try {
-      const res = await api.get('/notifications?unreadOnly=true&limit=1');
-      setUnreadCount(res.data.data.unreadCount || 0);
-    } catch (err) {
-      console.error('Failed to load unread notifications count:', err);
-    }
-  };
 
   useEffect(() => {
     if (!user || !token) return;
-
-    fetchUnreadCount();
 
     // Socket.IO Real-time Connection
     const socket = connectSocket(token);
 
     if (socket) {
       socket.on('notification', () => {
-        fetchUnreadCount();
+        window.dispatchEvent(new Event('notification-updated'));
+        window.dispatchEvent(new Event('wallet-updated'));
+      });
+      socket.on('wallet_updated', () => {
+        window.dispatchEvent(new Event('wallet-updated'));
       });
     }
 
     return () => {
       if (socket) {
         socket.off('notification');
+        socket.off('wallet_updated');
       }
     };
   }, [user, token]);
@@ -198,7 +278,7 @@ const DashboardLayout = () => {
   return (
     <div className="min-h-screen bg-appBg flex flex-col md:flex-row transition-colors duration-200">
       {/* Sidebar - Desktop (Memoized) */}
-      <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} walletBalance={walletBalance} />
+      <DesktopSidebar user={user} navItems={navItems} handleLogout={handleLogout} />
 
       {/* Top navbar for Mobile */}
       <header className="flex md:hidden items-center justify-between bg-primary text-white p-4 shadow-md">
@@ -214,11 +294,7 @@ const DashboardLayout = () => {
             className="p-2 text-white hover:text-secondary relative focus:outline-none"
           >
             <FiBell className="text-xl" />
-            {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 h-3.5 w-3.5 bg-red-500 text-white font-bold text-[9px] rounded-full flex items-center justify-center">
-                {unreadCount}
-              </span>
-            )}
+            <NotificationBadgeWidget className="absolute top-1 right-1 h-3.5 w-3.5 bg-red-500 text-white font-bold text-[9px] rounded-full flex items-center justify-center" />
           </button>
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
@@ -297,30 +373,8 @@ const DashboardLayout = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
-        {/* Header - Desktop only */}
-        <header className="hidden md:flex items-center justify-between bg-white px-8 py-4 border-b border-slate-100 shadow-sm transition-colors duration-200">
-          <div>
-            <p className="text-sm font-semibold text-slate-700">Welcome, {user.name} ({user.role})</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {/* Notification Bell */}
-            <button
-              onClick={() => setNotificationsOpen(true)}
-              className="p-2.5 bg-slate-50 text-slate-700 rounded-xl transition relative border border-slate-200"
-            >
-              <FiBell className="text-lg" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 text-white font-bold text-[10px] rounded-full flex items-center justify-center animate-pulse">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              Socket.IO Connected
-            </span>
-          </div>
-        </header>
+        {/* Memoized Header - Desktop only */}
+        <DesktopHeader user={user} setNotificationsOpen={setNotificationsOpen} />
 
         <div className="flex-1 p-6 md:p-8 overflow-y-auto">
           <Outlet />
@@ -330,7 +384,7 @@ const DashboardLayout = () => {
       {/* Notification Drawer Component */}
       <NotificationCenter
         isOpen={notificationsOpen}
-        onClose={() => { setNotificationsOpen(false); fetchUnreadCount(); }}
+        onClose={() => { setNotificationsOpen(false); window.dispatchEvent(new Event('notification-updated')); }}
       />
     </div>
   );

@@ -50,7 +50,7 @@ class UserController {
 
   async getWallet(req, res, next) {
     try {
-      const wallet = await walletRepository.findByUserId(req.user.id);
+      const wallet = await walletRepository.findByUserId(req.user.id, req.user.role);
       return ApiResponse.success(res, 'Wallet details loaded', wallet);
     } catch (error) {
       next(error);
@@ -59,7 +59,7 @@ class UserController {
 
   async getWalletLedger(req, res, next) {
     try {
-      const ledger = await walletRepository.getLedger(req.user.id);
+      const ledger = await walletRepository.getLedger(req.user.id, req.user.role);
       return ApiResponse.success(res, 'Wallet ledger loaded', ledger);
     } catch (error) {
       next(error);

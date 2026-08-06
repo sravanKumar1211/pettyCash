@@ -73,11 +73,23 @@ const Dashboard = () => {
 
   // Dedicated Review/Edit Modals
   const [showPrincipalEditModal, setShowPrincipalEditModal] = useState(false);
+  const [showPrincipalApproveDrawer, setShowPrincipalApproveDrawer] = useState(false);
+  const [showPrincipalRejectDrawer, setShowPrincipalRejectDrawer] = useState(false);
+  const [principalApproveNote, setPrincipalApproveNote] = useState('');
+  const [principalRejectNote, setPrincipalRejectNote] = useState('');
+  const [principalApproveAmount, setPrincipalApproveAmount] = useState('');
   const [showFinanceEditModal, setShowFinanceEditModal] = useState(false);
   const [showFinanceApproveModal, setShowFinanceApproveModal] = useState(false);
   const [showFinanceRejectDrawer, setShowFinanceRejectDrawer] = useState(false);
   const [financeRejectComment, setFinanceRejectComment] = useState('');
+  const [showDetailsDrawer, setShowDetailsDrawer] = useState(false);
   const [totalSpent, setTotalSpent] = useState(0);
+  const [threshold, setThreshold] = useState(5000);
+
+  const notifyStateChange = () => {
+    window.dispatchEvent(new Event('wallet-updated'));
+    window.dispatchEvent(new Event('notification-updated'));
+  };
 
   const [selectedRequest, setSelectedRequest] = useState(null);
 
@@ -127,6 +139,12 @@ const Dashboard = () => {
   const [fromDate, setFromDate] = useState(initialMonthRange.startDate);
   const [toDate, setToDate] = useState(initialMonthRange.endDate);
 
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [requests, fromDate, toDate]);
+
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
@@ -157,8 +175,38 @@ const Dashboard = () => {
     }
   };
 
+  const fetchThreshold = async () => {
+    try {
+      if (user.role === 'Principal' || user.role === 'Finance Head') {
+        const res = await api.get('/admin/settings');
+        const thresholdSetting = res.data.data?.find((s) => s.key === 'LOW_BALANCE_THRESHOLD_AMOUNT');
+        if (thresholdSetting && !isNaN(parseFloat(thresholdSetting.value))) {
+          setThreshold(parseFloat(thresholdSetting.value));
+        }
+      } else {
+        const res = await api.get('/expenses/stats');
+        if (res.data.data?.lowBalanceThresholdAmount) {
+          setThreshold(res.data.data.lowBalanceThresholdAmount);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch threshold:', err);
+    }
+  };
+
   useEffect(() => {
     fetchDashboardData();
+    fetchThreshold();
+    const handleWalletUpdate = () => {
+      fetchDashboardData();
+      fetchThreshold();
+    };
+    window.addEventListener('wallet-updated', handleWalletUpdate);
+    window.addEventListener('notification-updated', handleWalletUpdate);
+    return () => {
+      window.removeEventListener('wallet-updated', handleWalletUpdate);
+      window.removeEventListener('notification-updated', handleWalletUpdate);
+    };
   }, [user, fromDate, toDate]);
 
   const openDetailModal = async (r) => {
@@ -167,6 +215,7 @@ const Dashboard = () => {
       setSelectedRequest(res.data.data);
       setReviewComment('');
       setReviewError('');
+      setShowDetailsDrawer(true);
     } catch (err) {
       alert('Failed to load request details.');
     }
@@ -223,6 +272,7 @@ const Dashboard = () => {
       setShowRequestModal(false);
       requestReset();
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to submit request.');
     }
@@ -237,6 +287,7 @@ const Dashboard = () => {
       setShowPrincipalEditModal(false);
       setSelectedRequest(null);
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       setReviewError(err.response?.data?.message || 'Failed to update request.');
     }
@@ -261,8 +312,71 @@ const Dashboard = () => {
       });
       setSelectedRequest(null);
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       alert(err.response?.data?.message || 'Action failed.');
+    }
+  };
+
+  const openPrincipalApproveDrawer = (r) => {
+    setSelectedRequest(r);
+    setPrincipalApproveAmount(r.principalRecommendedAmount != null ? r.principalRecommendedAmount : r.requestedAmount);
+    setPrincipalApproveNote('');
+    setReviewError('');
+    setShowPrincipalApproveDrawer(true);
+  };
+
+  const openPrincipalRejectDrawer = (r) => {
+    setSelectedRequest(r);
+    setPrincipalRejectNote('');
+    setReviewError('');
+    setShowPrincipalRejectDrawer(true);
+  };
+
+  const handlePrincipalApproveSubmit = async (e) => {
+    e.preventDefault();
+    if (!principalApproveNote.trim()) {
+      setReviewError('Approval Note is required.');
+      return;
+    }
+    if (!principalApproveAmount || isNaN(parseFloat(principalApproveAmount)) || parseFloat(principalApproveAmount) <= 0) {
+      setReviewError('Recommended amount must be a positive number.');
+      return;
+    }
+    try {
+      setReviewError('');
+      await api.post(`/requests/${selectedRequest.id}/principal-review`, {
+        status: 'APPROVED_PRINCIPAL',
+        approvedAmount: parseFloat(principalApproveAmount),
+        comment: principalApproveNote,
+      });
+      setShowPrincipalApproveDrawer(false);
+      setSelectedRequest(null);
+      fetchDashboardData();
+      notifyStateChange();
+    } catch (err) {
+      setReviewError(err.response?.data?.message || 'Approval failed.');
+    }
+  };
+
+  const handlePrincipalRejectSubmit = async (e) => {
+    e.preventDefault();
+    if (!principalRejectNote.trim()) {
+      setReviewError('Rejection Note is required.');
+      return;
+    }
+    try {
+      setReviewError('');
+      await api.post(`/requests/${selectedRequest.id}/principal-review`, {
+        status: 'REJECTED_PRINCIPAL',
+        comment: principalRejectNote,
+      });
+      setShowPrincipalRejectDrawer(false);
+      setSelectedRequest(null);
+      fetchDashboardData();
+      notifyStateChange();
+    } catch (err) {
+      setReviewError(err.response?.data?.message || 'Rejection failed.');
     }
   };
 
@@ -275,6 +389,7 @@ const Dashboard = () => {
       setShowFinanceEditModal(false);
       setSelectedRequest(null);
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       setReviewError(err.response?.data?.message || 'Failed to update approved amount.');
     }
@@ -308,6 +423,7 @@ const Dashboard = () => {
       setShowFinanceApproveModal(false);
       setSelectedRequest(null);
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       setReviewError(err.response?.data?.message || 'Finance approval failed.');
     }
@@ -336,6 +452,7 @@ const Dashboard = () => {
       setShowFinanceRejectDrawer(false);
       setSelectedRequest(null);
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       setReviewError(err.response?.data?.message || 'Rejection failed.');
     }
@@ -349,6 +466,7 @@ const Dashboard = () => {
       setSelectedRequest(null);
       chequeReset();
       fetchDashboardData();
+      notifyStateChange();
     } catch (err) {
       alert(err.response?.data?.message || 'Cheque issuance failed.');
     }
@@ -373,6 +491,11 @@ const Dashboard = () => {
       </div>
     );
   }
+
+  const recordsPerPage = 3;
+  const totalPages = Math.ceil(requests.length / recordsPerPage);
+  const startIndex = (currentPage - 1) * recordsPerPage;
+  const currentRequests = requests.slice(startIndex, startIndex + recordsPerPage);
 
   return (
     <div className="space-y-8">
@@ -403,7 +526,7 @@ const Dashboard = () => {
       </div>
 
       {/* LOW WALLET BALANCE ALERT BANNER (DASHBOARD) */}
-      {wallet?.balance != null && parseFloat(wallet.balance) <= 5000 && (
+      {wallet?.balance != null && parseFloat(wallet.balance) <= threshold && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-amber-800 dark:text-amber-300 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 bg-amber-500/20 rounded-xl flex items-center justify-center text-amber-600 dark:text-amber-400 font-bold text-lg">
@@ -412,7 +535,7 @@ const Dashboard = () => {
             <div>
               <h4 className="font-extrabold text-sm">Low Wallet Balance Alert</h4>
               <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                Current Balance: <strong>{formatINR(wallet.balance)}</strong> | Threshold: <strong>₹5,000</strong>
+                Current Balance: <strong>{formatINR(wallet.balance)}</strong> | Threshold: <strong>{formatINR(threshold)}</strong>
               </p>
             </div>
           </div>
@@ -580,14 +703,14 @@ const Dashboard = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700 text-sm">
-                {requests.length === 0 ? (
+                {currentRequests.length === 0 ? (
                   <tr>
                     <td colSpan="5" className="py-6 text-center text-slate-400">
                       No request records found.
                     </td>
                   </tr>
                 ) : (
-                  requests.map((r) => {
+                  currentRequests.map((r) => {
                     const isPrincipalActionable = user.role === 'Principal' && (r.status === 'SUBMITTED' || r.status === 'EXPIRED_RETURNED' || r.status === 'CLARIFICATION_REQUESTED');
                     const isFinanceActionable = user.role === 'Finance Head' && (r.status === 'APPROVED_PRINCIPAL' || r.status === 'PARTIAL_APPROVED_PRINCIPAL');
                     const isChequeActionable = user.role === 'Principal' && (r.status === 'APPROVED_FINANCE' || r.status === 'PARTIAL_APPROVED_FINANCE');
@@ -643,14 +766,14 @@ const Dashboard = () => {
                           </span>
                         </td>
 
-                        <td className="py-4 text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap items-center justify-end gap-2">
                             {/* Dedicated Principal Action Buttons */}
                             {isPrincipalActionable && (
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => handlePrincipalAction(r.id, 'APPROVE')}
+                                  onClick={(e) => { e.stopPropagation(); openPrincipalApproveDrawer(r); }}
                                   className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Approve"
                                 >
@@ -658,7 +781,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openPrincipalEditModal(r)}
+                                  onClick={(e) => { e.stopPropagation(); openPrincipalEditModal(r); }}
                                   className="w-8 h-8 bg-amber-500 hover:bg-amber-600 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Edit"
                                 >
@@ -666,7 +789,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handlePrincipalAction(r.id, 'REJECT')}
+                                  onClick={(e) => { e.stopPropagation(); openPrincipalRejectDrawer(r); }}
                                   className="w-8 h-8 bg-rose-600 hover:bg-rose-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Reject"
                                 >
@@ -680,7 +803,7 @@ const Dashboard = () => {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => openFinanceApproveModal(r)}
+                                  onClick={(e) => { e.stopPropagation(); openFinanceApproveModal(r); }}
                                   className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Approve"
                                 >
@@ -688,7 +811,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openFinanceEditModal(r)}
+                                  onClick={(e) => { e.stopPropagation(); openFinanceEditModal(r); }}
                                   className="w-8 h-8 bg-amber-500 hover:bg-amber-600 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Edit"
                                 >
@@ -696,7 +819,7 @@ const Dashboard = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => openFinanceRejectDrawer(r)}
+                                  onClick={(e) => { e.stopPropagation(); openFinanceRejectDrawer(r); }}
                                   className="w-8 h-8 bg-rose-600 hover:bg-rose-700 text-white rounded-lg inline-flex items-center justify-center shadow-sm transition-all duration-200 hover:scale-110 active:scale-95 cursor-pointer"
                                   title="Reject"
                                 >
@@ -709,7 +832,7 @@ const Dashboard = () => {
                             {isChequeActionable && (
                               <button
                                 type="button"
-                                onClick={() => openChequeModal(r)}
+                                onClick={(e) => { e.stopPropagation(); openChequeModal(r); }}
                                 className="px-3 h-8 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer"
                                 title="Issue Cheque and Credit Wallet"
                               >
@@ -728,7 +851,7 @@ const Dashboard = () => {
                             {/* Details Link */}
                             <button
                               type="button"
-                              onClick={() => openDetailModal(r)}
+                              onClick={(e) => { e.stopPropagation(); openDetailModal(r); }}
                               className="text-xs font-bold text-primary dark:text-secondary hover:underline px-2 py-1"
                             >
                               Details
@@ -742,6 +865,48 @@ const Dashboard = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex flex-wrap justify-center items-center gap-1.5 mt-6 pt-4 border-t border-slate-100 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl transition-all duration-200 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Previous
+              </button>
+              
+              {Array.from({ length: totalPages }, (_, idx) => {
+                const pageNumber = idx + 1;
+                const isActive = currentPage === pageNumber;
+                return (
+                  <button
+                    key={pageNumber}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNumber)}
+                    className={`w-9 h-9 text-xs font-bold rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                      isActive
+                        ? 'bg-primary text-white shadow-sm font-extrabold'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'
+                    }`}
+                  >
+                    {pageNumber}
+                  </button>
+                );
+              })}
+              
+              <button
+                type="button"
+                onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl transition-all duration-200 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
 
       </div>
@@ -828,6 +993,169 @@ const Dashboard = () => {
                 </button>
                 <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-sm font-semibold">
                   Save Changes
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Drawer>
+
+      {/* PRINCIPAL APPROVE DRAWER */}
+      <Drawer
+        isOpen={Boolean(showPrincipalApproveDrawer && selectedRequest)}
+        onClose={() => setShowPrincipalApproveDrawer(false)}
+        title="Approve Request"
+      >
+        {selectedRequest && (
+          <>
+            <div className="text-xs text-slate-400 mb-4 space-y-1">
+              <p>Requested by: <strong className="text-slate-600 dark:text-slate-300">{selectedRequest.requester?.name}</strong></p>
+              <p>Status: <strong className="text-slate-600 dark:text-slate-300">Pending Principal Approval</strong></p>
+            </div>
+
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+
+            <form onSubmit={handlePrincipalApproveSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Purpose / Title</label>
+                <input
+                  type="text"
+                  value={selectedRequest.title}
+                  readOnly
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description</label>
+                <textarea
+                  rows="3"
+                  value={selectedRequest.description || ''}
+                  readOnly
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                ></textarea>
+              </div>
+
+              <div className="p-3 bg-slate-50 dark:bg-slate-700/60 rounded-xl text-xs space-y-1 border border-slate-100 dark:border-slate-600 mb-2">
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Original Requested Amount:</strong> <span className="font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</span></p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Principal Recommended Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={principalApproveAmount}
+                    onChange={(e) => setPrincipalApproveAmount(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm font-bold text-amber-600"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority (Read-Only)</label>
+                  <input
+                    type="text"
+                    value={selectedRequest.priority || 'Medium'}
+                    readOnly
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Principal Approval Remarks (Required)</label>
+                <textarea
+                  rows="3"
+                  value={principalApproveNote}
+                  onChange={(e) => setPrincipalApproveNote(e.target.value)}
+                  placeholder="Enter approval remarks..."
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  required
+                ></textarea>
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowPrincipalApproveDrawer(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold">
+                  Approve Request
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </Drawer>
+
+      {/* PRINCIPAL REJECT DRAWER */}
+      <Drawer
+        isOpen={Boolean(showPrincipalRejectDrawer && selectedRequest)}
+        onClose={() => setShowPrincipalRejectDrawer(false)}
+        title="Reject Request"
+      >
+        {selectedRequest && (
+          <>
+            <div className="text-xs text-slate-400 mb-4 space-y-1">
+              <p>Requested by: <strong className="text-slate-600 dark:text-slate-300">{selectedRequest.requester?.name}</strong></p>
+              <p>Status: <strong className="text-slate-600 dark:text-slate-300">Pending Principal Approval</strong></p>
+            </div>
+
+            {reviewError && <p className="text-xs text-red-500 mb-3 bg-red-50 p-2 rounded-lg">{reviewError}</p>}
+
+            <form onSubmit={handlePrincipalRejectSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Purpose / Title</label>
+                <input
+                  type="text"
+                  value={selectedRequest.title}
+                  readOnly
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Description</label>
+                <textarea
+                  rows="3"
+                  value={selectedRequest.description || ''}
+                  readOnly
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                ></textarea>
+              </div>
+
+              <div className="p-3 bg-slate-50 dark:bg-slate-700/60 rounded-xl text-xs space-y-1 border border-slate-100 dark:border-slate-600 mb-2">
+                <p><strong className="text-slate-500 dark:text-slate-400 uppercase">Original Requested Amount:</strong> <span className="font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</span></p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Priority (Read-Only)</label>
+                <input
+                  type="text"
+                  value={selectedRequest.priority || 'Medium'}
+                  readOnly
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-700/50 dark:border-slate-600 dark:text-slate-300 text-sm cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Principal Rejection Remarks (Required)</label>
+                <textarea
+                  rows="3"
+                  value={principalRejectNote}
+                  onChange={(e) => setPrincipalRejectNote(e.target.value)}
+                  placeholder="Enter rejection reason..."
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 dark:bg-slate-700 dark:text-white text-sm"
+                  required
+                ></textarea>
+              </div>
+
+              <div className="flex gap-3 justify-end pt-3">
+                <button type="button" onClick={() => setShowPrincipalRejectDrawer(false)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 dark:text-slate-200 rounded-xl text-sm font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-semibold">
+                  Reject Request
                 </button>
               </div>
             </form>
@@ -1161,184 +1489,386 @@ const Dashboard = () => {
 
       {/* REQUEST DETAILS DRAWER */}
       <Drawer
-        isOpen={Boolean(selectedRequest && !showChequeModal && !showPrincipalEditModal && !showFinanceEditModal && !showFinanceApproveModal && !showFinanceRejectDrawer)}
-        onClose={() => setSelectedRequest(null)}
+        isOpen={Boolean(showDetailsDrawer && selectedRequest)}
+        onClose={() => { setShowDetailsDrawer(false); setSelectedRequest(null); }}
         title={selectedRequest?.title || 'Request Details'}
       >
-        {selectedRequest && (
-          <>
-            <div className="space-y-4">
-              {/* SECTION 1: REQUEST INFORMATION */}
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
-                  Request Information
-                </h4>
-                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
-                      <tr>
-                        <th className="p-2.5">Field</th>
-                        <th className="p-2.5">Value</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Request ID</td>
-                        <td className="p-2.5 font-mono text-slate-800 dark:text-white">{selectedRequest.id}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Staff Name</td>
-                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.requester?.name || 'Staff'}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Requested Amount</td>
-                        <td className="p-2.5 font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Request Date</td>
-                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{new Date(selectedRequest.createdAt).toLocaleString()}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Purpose</td>
-                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.title}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Description</td>
-                        <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{selectedRequest.description || '—'}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Category</td>
-                        <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.category}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Priority</td>
-                        <td className="p-2.5">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            selectedRequest.priority === 'High' ? 'bg-red-100 text-red-700' : selectedRequest.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
-                          }`}>
-                            {selectedRequest.priority || 'Medium'}
-                          </span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+        {selectedRequest && (() => {
+          // Precompute variables
+          const pInfo = (() => {
+            const isApproved = ['APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(selectedRequest.status);
+            const isRejected = selectedRequest.status === 'REJECTED_PRINCIPAL';
+            
+            let statusLabel = 'Pending';
+            if (isApproved) statusLabel = 'Approved';
+            if (isRejected) statusLabel = 'Rejected';
 
-              {/* SECTION 2: APPROVAL INFORMATION */}
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
-                  Approval Information
-                </h4>
-                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
-                      <tr>
-                        <th className="p-2.5">Field</th>
-                        <th className="p-2.5">Details / Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Principal Recommended Amount</td>
-                        <td className="p-2.5 font-bold text-amber-600">
-                          {selectedRequest.principalRecommendedAmount != null ? formatINR(selectedRequest.principalRecommendedAmount) : '—'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Principal Note</td>
-                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{selectedRequest.principalComment || '—'}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Finance Approved Amount</td>
-                        <td className="p-2.5 font-bold text-emerald-600">
-                          {selectedRequest.approvedAmount != null ? formatINR(selectedRequest.approvedAmount) : '—'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Finance Note</td>
-                        <td className="p-2.5 text-slate-600 dark:text-slate-300">{selectedRequest.financeComment || '—'}</td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Approved Date</td>
-                        <td className="p-2.5 text-slate-600 dark:text-slate-300">
-                          {selectedRequest.financeActionDate ? new Date(selectedRequest.financeActionDate).toLocaleString() : '—'}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="p-2.5 text-slate-400 font-semibold">Cheque Status</td>
-                        <td className="p-2.5">
-                          {selectedRequest.cheque ? (
-                            <span className="font-bold text-purple-600">
-                              Issued (#{selectedRequest.cheque.chequeNumber} - {selectedRequest.cheque.bankName})
+            const hasEdited = selectedRequest.principalRecommendedAmount != null;
+            
+            const editLog = selectedRequest.auditLogs?.find(
+              (log) => log.actionRole === 'Principal' && 
+                       ['SUBMITTED', 'EXPIRED_RETURNED', 'CLARIFICATION_REQUESTED'].includes(log.fromStatus) && 
+                       log.fromStatus === log.toStatus
+            );
+
+            let editNote = '';
+            let reviewNote = '';
+
+            if (isApproved || isRejected) {
+              reviewNote = selectedRequest.principalComment || '';
+              editNote = editLog?.comment || '';
+            } else {
+              editNote = selectedRequest.principalComment || editLog?.comment || '';
+            }
+
+            return {
+              statusLabel,
+              hasEdited,
+              editNote,
+              reviewNote,
+              actionDate: selectedRequest.principalActionDate ? new Date(selectedRequest.principalActionDate).toLocaleString() : null,
+            };
+          })();
+
+          const fInfo = (() => {
+            const hasReachedFinance = ['APPROVED_PRINCIPAL', 'PARTIAL_APPROVED_PRINCIPAL', 'APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'REJECTED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(selectedRequest.status);
+            
+            if (!hasReachedFinance) return null;
+
+            const isApproved = ['APPROVED_FINANCE', 'PARTIAL_APPROVED_FINANCE', 'CHEQUE_ISSUED', 'WALLET_CREDITED', 'EXPENSE_SETTLED'].includes(selectedRequest.status);
+            const isRejected = selectedRequest.status === 'REJECTED_FINANCE';
+
+            let statusLabel = 'Pending';
+            if (isApproved) statusLabel = 'Approved';
+            if (isRejected) statusLabel = 'Rejected';
+
+            const editLog = selectedRequest.auditLogs?.find(
+              (log) => log.actionRole === 'Finance Head' && log.fromStatus === log.toStatus
+            );
+            const hasEdited = editLog != null;
+
+            let editNote = '';
+            let reviewNote = '';
+
+            if (isApproved || isRejected) {
+              reviewNote = selectedRequest.financeComment || '';
+              editNote = editLog?.comment || '';
+            } else {
+              editNote = selectedRequest.financeComment || editLog?.comment || '';
+            }
+
+            return {
+              statusLabel,
+              hasEdited,
+              editNote,
+              reviewNote,
+              approvedAmount: selectedRequest.approvedAmount,
+              actionDate: selectedRequest.financeActionDate ? new Date(selectedRequest.financeActionDate).toLocaleString() : null,
+            };
+          })();
+
+          const cInfo = selectedRequest.cheque ? (() => {
+            const chequeLog = selectedRequest.auditLogs?.find(
+              (log) => log.toStatus === 'CHEQUE_ISSUED'
+            );
+            return {
+              status: selectedRequest.cheque.status,
+              chequeNumber: selectedRequest.cheque.chequeNumber,
+              issuedBy: chequeLog?.actor?.name || selectedRequest.principal?.name || 'Principal',
+              issuedDate: selectedRequest.cheque.issueDate ? new Date(selectedRequest.cheque.issueDate).toLocaleString() : null,
+              amount: selectedRequest.cheque.amount,
+            };
+          })() : null;
+
+          return (
+            <>
+              <div className="space-y-4">
+                {/* SECTION 1: REQUEST INFORMATION */}
+                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                  <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                    Request Information
+                  </h4>
+                  <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                        <tr>
+                          <th className="p-2.5">Field</th>
+                          <th className="p-2.5">Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Request ID</td>
+                          <td className="p-2.5 font-mono text-slate-800 dark:text-white">{selectedRequest.id}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Staff Name</td>
+                          <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.requester?.name || 'Staff'}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Purpose</td>
+                          <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.title}</td>
+                        </tr>
+                        {selectedRequest.description && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Description</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{selectedRequest.description}</td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Original Requested Amount</td>
+                          <td className="p-2.5 font-bold text-slate-800 dark:text-white">{formatINR(selectedRequest.requestedAmount)}</td>
+                        </tr>
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Priority</td>
+                          <td className="p-2.5">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              selectedRequest.priority === 'High' ? 'bg-red-100 text-red-700' : selectedRequest.priority === 'Medium' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              {selectedRequest.priority || 'Medium'}
                             </span>
-                          ) : (
-                            <span className="text-slate-400">Not Issued</span>
-                          )}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                          </td>
+                        </tr>
+                        {selectedRequest.category && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Category</td>
+                            <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{selectedRequest.category}</td>
+                          </tr>
+                        )}
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Request Date</td>
+                          <td className="p-2.5 text-slate-600 dark:text-slate-300">{new Date(selectedRequest.createdAt).toLocaleString()}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
 
-              {/* SECTION 3: STATUS & AUDIT HISTORY */}
-              <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
-                <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
-                  Status & Audit History
-                </h4>
-                <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
-                      <tr>
-                        <th className="p-2.5">Status</th>
-                        <th className="p-2.5">Action</th>
-                        <th className="p-2.5">User</th>
-                        <th className="p-2.5">Remarks</th>
-                        <th className="p-2.5">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
-                      {selectedRequest.auditLogs && selectedRequest.auditLogs.length > 0 ? (
-                        selectedRequest.auditLogs.map((log) => (
-                          <tr key={log.id}>
+                {/* SECTION 2: PRINCIPAL INFORMATION */}
+                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                  <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                    Principal Information
+                  </h4>
+                  <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                        <tr>
+                          <th className="p-2.5">Field</th>
+                          <th className="p-2.5">Details / Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                        <tr>
+                          <td className="p-2.5 text-slate-400 font-semibold">Principal Status</td>
+                          <td className="p-2.5">
+                            <span className={`font-semibold ${
+                              pInfo.statusLabel === 'Approved' ? 'text-emerald-600 dark:text-emerald-400' :
+                              pInfo.statusLabel === 'Rejected' ? 'text-rose-600 dark:text-rose-400' : 'text-amber-500'
+                            }`}>
+                              {pInfo.statusLabel}
+                            </span>
+                          </td>
+                        </tr>
+                        {pInfo.actionDate && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Principal Action Date</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300">{pInfo.actionDate}</td>
+                          </tr>
+                        )}
+                        {pInfo.hasEdited && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Principal Recommended Amount</td>
+                            <td className="p-2.5 font-bold text-amber-600">{formatINR(selectedRequest.principalRecommendedAmount)}</td>
+                          </tr>
+                        )}
+                        {pInfo.hasEdited && pInfo.editNote && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Principal Edit Note</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{pInfo.editNote}</td>
+                          </tr>
+                        )}
+                        {pInfo.statusLabel === 'Approved' && pInfo.reviewNote && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Principal Approval Note</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{pInfo.reviewNote}</td>
+                          </tr>
+                        )}
+                        {pInfo.statusLabel === 'Rejected' && pInfo.reviewNote && (
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Principal Rejection Note</td>
+                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{pInfo.reviewNote}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* SECTION 3: FINANCE INFORMATION */}
+                {fInfo && (
+                  <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                    <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                      Finance Information
+                    </h4>
+                    <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                          <tr>
+                            <th className="p-2.5">Field</th>
+                            <th className="p-2.5">Details / Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Finance Status</td>
                             <td className="p-2.5">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
-                                {log.toStatus}
+                              <span className={`font-semibold ${
+                                fInfo.statusLabel === 'Approved' ? 'text-emerald-600 dark:text-emerald-400' :
+                                fInfo.statusLabel === 'Rejected' ? 'text-rose-600 dark:text-rose-400' : 'text-amber-500'
+                              }`}>
+                                {fInfo.statusLabel}
                               </span>
                             </td>
-                            <td className="p-2.5 text-slate-700 dark:text-slate-200 font-semibold">
-                              {log.fromStatus ? `${log.fromStatus} → ${log.toStatus}` : 'Submitted'}
-                            </td>
-                            <td className="p-2.5 text-slate-600 dark:text-slate-300">
-                              {log.actor?.name || log.actionRole || 'System'}
-                            </td>
-                            <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
-                              {log.comment || '—'}
-                            </td>
-                            <td className="p-2.5 text-slate-400 text-[11px] whitespace-nowrap">
-                              {new Date(log.createdAt).toLocaleString()}
-                            </td>
                           </tr>
-                        ))
-                      ) : (
+                          {fInfo.actionDate && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Finance Action Date</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300">{fInfo.actionDate}</td>
+                            </tr>
+                          )}
+                          {(fInfo.statusLabel === 'Approved' || (fInfo.statusLabel === 'Pending' && fInfo.hasEdited)) && fInfo.approvedAmount != null && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Finance Approved Amount</td>
+                              <td className="p-2.5 font-bold text-emerald-600">{formatINR(fInfo.approvedAmount)}</td>
+                            </tr>
+                          )}
+                          {fInfo.hasEdited && fInfo.editNote && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Finance Edit Note</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{fInfo.editNote}</td>
+                            </tr>
+                          )}
+                          {fInfo.statusLabel === 'Approved' && fInfo.reviewNote && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Finance Approval Note</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{fInfo.reviewNote}</td>
+                            </tr>
+                          )}
+                          {fInfo.statusLabel === 'Rejected' && fInfo.reviewNote && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Finance Rejection Note</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{fInfo.reviewNote}</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* SECTION 4: CHEQUE INFORMATION */}
+                {cInfo && (
+                  <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                    <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                      Cheque Information
+                    </h4>
+                    <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
+                          <tr>
+                            <th className="p-2.5">Field</th>
+                            <th className="p-2.5">Details / Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Cheque Status</td>
+                            <td className="p-2.5 font-bold text-purple-600">{cInfo.status}</td>
+                          </tr>
+                          {cInfo.chequeNumber && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Cheque Number</td>
+                              <td className="p-2.5 font-mono text-slate-800 dark:text-white">{cInfo.chequeNumber}</td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Issued By</td>
+                            <td className="p-2.5 font-semibold text-slate-800 dark:text-white">{cInfo.issuedBy}</td>
+                          </tr>
+                          {cInfo.issuedDate && (
+                            <tr>
+                              <td className="p-2.5 text-slate-400 font-semibold">Issued Date</td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300">{cInfo.issuedDate}</td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="p-2.5 text-slate-400 font-semibold">Amount Issued</td>
+                            <td className="p-2.5 font-bold text-slate-800 dark:text-white">{formatINR(cInfo.amount)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* SECTION 5: STATUS & AUDIT HISTORY */}
+                <div className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                  <h4 className="font-bold text-slate-800 dark:text-white uppercase tracking-wider text-xs border-b pb-2 mb-3 border-slate-100 dark:border-slate-700">
+                    Status & Audit History
+                  </h4>
+                  <div className="overflow-x-auto overflow-y-auto max-h-64 rounded-xl border border-slate-100 dark:border-slate-700">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 dark:bg-slate-700/50 text-slate-500 uppercase text-[10px] font-bold">
                         <tr>
-                          <td colSpan="5" className="p-3 text-center text-slate-400">No audit logs available</td>
+                          <th className="p-2.5">Status</th>
+                          <th className="p-2.5">Action</th>
+                          <th className="p-2.5">User</th>
+                          <th className="p-2.5">Remarks</th>
+                          <th className="p-2.5">Date</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-700 font-medium">
+                        {selectedRequest.auditLogs && selectedRequest.auditLogs.length > 0 ? (
+                          selectedRequest.auditLogs.map((log) => (
+                            <tr key={log.id}>
+                              <td className="p-2.5">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                                  {log.toStatus}
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-slate-700 dark:text-slate-200 font-semibold">
+                                {log.fromStatus ? `${log.fromStatus} → ${log.toStatus}` : 'Submitted'}
+                              </td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300">
+                                {log.actor?.name || log.actionRole || 'System'}
+                              </td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                                {log.comment || '—'}
+                              </td>
+                              <td className="p-2.5 text-slate-400 text-[11px] whitespace-nowrap">
+                                {new Date(log.createdAt).toLocaleString()}
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan="5" className="p-3 text-center text-slate-400">No audit logs available</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="mt-4 text-right border-t border-slate-100 dark:border-slate-700 pt-3">
-              <button onClick={() => setSelectedRequest(null)} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold">
-                Close
-              </button>
-            </div>
-          </>
-        )}
+              <div className="mt-4 text-right border-t border-slate-100 dark:border-slate-700 pt-3">
+                <button onClick={() => { setShowDetailsDrawer(false); setSelectedRequest(null); }} className="px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold">
+                  Close
+                </button>
+              </div>
+            </>
+          );
+        })()}
       </Drawer>
     </div>
   );

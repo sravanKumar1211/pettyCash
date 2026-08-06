@@ -136,6 +136,19 @@ const WalletDashboard = () => {
     fetchExpensesList();
   }, [search, categoryFilter, startDate, endDate, sortBy, order, page]);
 
+  useEffect(() => {
+    const handleWalletUpdate = () => {
+      fetchStats();
+      fetchExpensesList();
+    };
+    window.addEventListener('wallet-updated', handleWalletUpdate);
+    window.addEventListener('notification-updated', handleWalletUpdate);
+    return () => {
+      window.removeEventListener('wallet-updated', handleWalletUpdate);
+      window.removeEventListener('notification-updated', handleWalletUpdate);
+    };
+  }, []);
+
   const handleCreateExpense = async (e) => {
     e.preventDefault();
     setFormError('');
@@ -186,6 +199,7 @@ const WalletDashboard = () => {
       fetchStats();
       fetchExpensesList();
       window.dispatchEvent(new Event('wallet-updated'));
+      window.dispatchEvent(new Event('notification-updated'));
     } catch (err) {
       setFormError(err.response?.data?.message || 'Failed to record expense entry.');
     }
