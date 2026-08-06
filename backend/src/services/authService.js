@@ -135,6 +135,11 @@ class AuthService {
   }
 
   async resetPassword(token, newPassword) {
+    if (!token || typeof token !== 'string' || token.trim() === '') {
+      const error = new Error('Reset token is invalid or has expired');
+      error.statusCode = 400;
+      throw error;
+    }
     const user = await userRepository.findByResetToken(token);
     if (!user || new Date() > new Date(user.resetPasswordExpires)) {
       const error = new Error('Reset token is invalid or has expired');
