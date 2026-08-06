@@ -100,20 +100,16 @@ class ExpenseService {
   }
 
   async getExpenses(user, queryParams) {
-    // Staff see their own expenses, Principal and Finance can view all
-    const userIdScope = user.role === 'Staff' ? user.id : queryParams.userId || null;
     return expenseRepository.findFiltered({
       ...queryParams,
-      userId: userIdScope,
+      userId: queryParams.userId || null,
     });
   }
 
   async getExpenseStats(userId, userRole = 'Staff', queryParams = {}) {
-    const isStaff = userRole === 'Staff';
-    const targetUserId = isStaff ? userId : null;
     const { startDate, endDate } = queryParams;
     const { expenses } = await expenseRepository.findFiltered({
-      userId: targetUserId,
+      userId: null,
       startDate,
       endDate,
       limit: 1000,
@@ -130,7 +126,7 @@ class ExpenseService {
     });
 
     const creditEntries = await WalletLedger.findAll({
-      where: isStaff ? { walletId: wallet.id, type: 'CREDIT' } : { type: 'CREDIT' },
+      where: { walletId: wallet.id, type: 'CREDIT' },
     });
     const totalCredited = creditEntries.reduce((sum, entry) => sum + parseFloat(entry.amount), 0);
     const newBalance = parseFloat(wallet.balance);

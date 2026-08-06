@@ -75,9 +75,6 @@ class RequestService {
       // Ignore background check failure
     }
 
-    if (user.role === 'Staff') {
-      return requestRepository.findAll({ userId: user.id });
-    }
 
     // REQUIREMENT 3: Finance Head must NEVER see any request until Principal clicks Approve
     if (user.role === 'Finance Head') {
@@ -976,10 +973,10 @@ class RequestService {
       let start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : null;
       let end = endDate ? new Date(`${endDate}T23:59:59.999Z`) : null;
 
-      const requests = await requestRepository.findAll({ userId: user.id });
-      const wallet = await walletRepository.findByUserId(user.id);
+      const requests = await requestRepository.findAll();
+      const wallet = await walletRepository.findByUserId(null, 'Staff');
 
-      const expenseWhere = { userId: user.id };
+      const expenseWhere = {};
       if (startDate && endDate) {
         expenseWhere.expenseDate = { [Op.between]: [startDate, endDate] };
       }

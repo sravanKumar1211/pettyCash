@@ -25,11 +25,6 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Principal user: ${principalEmail}`);
     }
-    await Wallet.findOrCreate({
-      where: { userId: principal.id },
-      defaults: { userId: principal.id, balance: 0.0 },
-    });
-
     // Seed default Finance Head user
     const financeEmail = 'finance@pettycash.com';
     let finance = await User.findOne({ where: { email: financeEmail } });
@@ -43,10 +38,6 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Finance Head user: ${financeEmail}`);
     }
-    await Wallet.findOrCreate({
-      where: { userId: finance.id },
-      defaults: { userId: finance.id, balance: 0.0 },
-    });
 
     // Seed default Staff user
     const staffEmail = 'staff@pettycash.com';
@@ -61,10 +52,27 @@ const initializeDatabase = async () => {
       });
       logger.info(`👤 Seeded default Staff user: ${staffEmail}`);
     }
-    await Wallet.findOrCreate({
-      where: { userId: staff.id },
-      defaults: { userId: staff.id, balance: 250.0 },
-    });
+
+    // Seed/unify exactly ONE global organization wallet record
+    const wallets = await Wallet.findAll();
+    if (wallets.length === 0) {
+      await Wallet.create({ userId: staff.id, balance: 50000.0 });
+      logger.info('💳 Seeded single global Petty Cash Wallet with balance 50,000.00');
+    } else {
+      // Keep only the first wallet and delete the rest to enforce exactly one global wallet
+      if (wallets.length > 1) {
+        for (let i = 1; i < wallets.length; i++) {
+          await wallets[i].destroy();
+        }
+        logger.info('🧹 Cleaned up extra wallets, kept the global wallet.');
+      }
+      // Ensure the global wallet has the expected starting/current balance if it was just seeded
+      const globalWallet = wallets[0];
+      if (parseFloat(globalWallet.balance) === 250.0 || parseFloat(globalWallet.balance) === 0.0) {
+        await globalWallet.update({ balance: 50000.0 });
+        logger.info('💳 Reset global Petty Cash Wallet balance to 50,000.00');
+      }
+    }
 
     // Seed default Categories
     const defaultCategories = [

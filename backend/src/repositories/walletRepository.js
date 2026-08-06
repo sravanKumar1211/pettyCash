@@ -2,14 +2,11 @@ import { Wallet, WalletLedger, User } from '../models/index.js';
 
 class WalletRepository {
   async findByUserId(userId, userRole = 'Staff') {
-    if (userRole === 'Principal' || userRole === 'Finance Head') {
-      const wallets = await Wallet.findAll();
-      const totalBalance = wallets.reduce((sum, w) => sum + parseFloat(w.balance), 0);
-      return { id: 'all-wallets', userId: null, balance: totalBalance };
-    }
-    let wallet = await Wallet.findOne({ where: { userId } });
+    let wallet = await Wallet.findOne();
     if (!wallet) {
-      wallet = await Wallet.create({ userId, balance: 0.0 });
+      const defaultUser = await User.findOne();
+      const creatorId = defaultUser ? defaultUser.id : (userId || '00000000-0000-0000-0000-000000000000');
+      wallet = await Wallet.create({ userId: creatorId, balance: 50000.0 });
     }
     return wallet;
   }
@@ -88,19 +85,13 @@ class WalletRepository {
   }
 
   async getLedger(userId, userRole = 'Staff') {
-    if (userRole === 'Principal' || userRole === 'Finance Head') {
-      return WalletLedger.findAll({
-        include: [
-          { model: User, as: 'performer', attributes: ['id', 'name', 'email', 'role'] },
-          { model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] },
-        ],
-        order: [['createdAt', 'DESC']],
-      });
-    }
     const wallet = await this.findByUserId(userId, userRole);
     return WalletLedger.findAll({
       where: { walletId: wallet.id },
-      include: [{ model: User, as: 'performer', attributes: ['id', 'name', 'email', 'role'] }],
+      include: [
+        { model: User, as: 'performer', attributes: ['id', 'name', 'email', 'role'] },
+        { model: User, as: 'user', attributes: ['id', 'name', 'email', 'role'] }
+      ],
       order: [['createdAt', 'DESC']],
     });
   }
